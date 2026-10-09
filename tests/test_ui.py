@@ -1,4 +1,5 @@
-"""Offscreen UI smoke test (no libmpv needed). Saves screenshots to /tmp/shots.
+"""Offscreen UI smoke test (no libmpv needed). Saves screenshots to a
+"trimmy-shots" folder in the system temp directory (the path is printed at the end).
 Run:  python -m tests.test_ui"""
 import os, subprocess, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -20,7 +21,7 @@ def wait(ms):
 
 
 def main():
-    shots = Path("/tmp/shots"); shots.mkdir(exist_ok=True)
+    shots = Path(tempfile.gettempdir()) / "trimmy-shots"; shots.mkdir(parents=True, exist_ok=True)
     app = QApplication([])
     with tempfile.TemporaryDirectory() as d:
         os.environ["APPDATA"] = d
@@ -141,6 +142,7 @@ def main():
         check("off-screen position is rejected", not w2._title_visible_at(99999, 99999, 800))
         check("on-screen position is accepted", w2._title_visible_at(10, 10, 800))
         w2.close()
+    print(f"Screenshots: {shots}")
     sys.exit(1 if check.failed else 0)
 
 
