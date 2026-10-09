@@ -1,0 +1,127 @@
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
+
+from ..settings import Settings
+from .editor import EditorView
+from .picker import PickerView
+from .theme import BG
+from .titlebar import TitleBar
+
+GRIP = 6
+
+
+class MainWindow(QWidget):
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.settings = settings
+        self.setWindowFlags(Qt.Window | Qt.FramelessWindowHint)
+        self.setWindowTitle("Trimmy")
+        self.setMinimumSize(900, 620)
+        self.resize(1120, 760)
+        self.setMouseTracking(True)
+        self.setStyleSheet(f"MainWindow {{ background: {BG}; }}")
+
+        self._outer = QVBoxLayout(self)
+        self._outer.setContentsMargins(GRIP, GRIP, GRIP, GRIP)
+        self._outer.setSpacing(0)
+        self.titlebar = TitleBar(self, settings.accent_color)
+        self.stack = QStackedWidget()
+        self.picker = PickerView(settings)
+        self.editor = EditorView(settings)
+        self.stack.addWidget(self.picker)
+        self.stack.addWidget(self.editor)
+        self._outer.addWidget(self.titlebar)
+        self._outer.addWidget(self.stack, 1)
+
+        self.picker.clipChosen.connect(self._open_clip)
+        self.editor.backRequested.connect(self._show_picker)
+        self.editor.saved.connect(self._after_save)
+
+    # ---- remembered window size / position ----------------------------
+    def _title_visible_at(self, x: int, y: int, w: int) -> bool:
+        """True if the title bar would be reachable on some connected screen."""
+        bar = QRect(x, y, w, 42)
+        for screen in QGuiApplication.screens():
+            inter = screen.availableGeometry().intersected(bar)
+            if inter.width() >= 120 and inter.height() >= 20:
+                return True
+        return False
+
+    def show_with_saved_state(self):
+        s = self.settings
+        if s.win_w >= self.minimumWidth() and s.win_h >= self.minimumHeight():
+            self.resize(s.win_w, s.win_h)
+        if s.win_x is not None and s.win_y is not None \
+                and self._title_visible_at(s.win_x, s.win_y, self.width()):
+            self.move(s.win_x, s.win_y)
+        self.showMaximized() if s.win_maximized else self.show()
+
+    def _remember_geometry(self):
+        g = self.normalGeometry() if self.isMaximized() else self.geometry()
+        s = self.settings
+        s.win_w, s.win_h, s.win_x, s.win_y = g.width(), g.height(), g.x(), g.y()
+        s.win_maximized = self.isMaximized()
+        s.save()
+
+    # ---- navigation ----------------------------------------------------
+    def _open_clip(self, path: str):
+        self.stack.setCurrentWidget(self.editor)
+        self.editor.open(path)
+
+    def _show_picker(self):
+        self.stack.setCurrentWidget(self.picker)
+        self.picker.refresh()
+
+    def _after_save(self, message: str):
+        self._show_picker()
+        self.picker.show_toast(message)
+
+    def closeEvent(self, e):
+        self.editor.shutdown()
+        self._remember_geometry()
+        super().closeEvent(e)
+
+    # ---- frameless window behaviour -----------------------------------
+    def toggle_maximized(self):
+        self.showNormal() if self.isMaximized() else self.showMaximized()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if not hasattr(self, "titlebar"):      # events can fire before setup finishes
+            return
+        m = 0 if self.isMaximized() else GRIP
+        self._outer.setContentsMargins(m, m, m, m)
+        self.titlebar.set_maximized(self.isMaximized())
+
+    def _edges(self, pos):
+        if self.isMaximized():
+            return Qt.Edges()
+        edges = Qt.Edges()
+        if pos.x() <= GRIP:
+            edges |= Qt.LeftEdge
+        if pos.x() >= self.width() - GRIP:
+            edges |= Qt.RightEdge
+        if pos.y() <= GRIP:
+            edges |= Qt.TopEdge
+        if pos.y() >= self.height() - GRIP:
+            edges |= Qt.BottomEdge
+        return edges
+
+    def mouseMoveEvent(self, e):
+        ed = self._edges(e.position().toPoint())
+        horiz, vert = bool(ed & (Qt.LeftEdge | Qt.RightEdge)), bool(ed & (Qt.TopEdge | Qt.BottomEdge))
+        if horiz and vert:
+            diag = (ed & Qt.LeftEdge and ed & Qt.TopEdge) or (ed & Qt.RightEdge and ed & Qt.BottomEdge)
+            self.setCursor(Qt.SizeFDiagCursor if diag else Qt.SizeBDiagCursor)
+        elif horiz:
+            self.setCursor(Qt.SizeHorCursor)
+        elif vert:
+            self.setCursor(Qt.SizeVerCursor)
+        else:
+            self.unsetCursor()
+
+    def mousePressEvent(self, e):
+        ed = self._edges(e.position().toPoint())
+        if e.button() == Qt.LeftButton and ed and self.windowHandle():
+            self.windowHandle().startSystemResize(ed)

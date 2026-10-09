@@ -1,0 +1,97 @@
+"""Engine tests: build a small synthetic clip and export it several ways.
+Run from the project folder:  python -m tests.test_engine
+Uses the x264 encoder so it works on any machine (including without a GPU)."""
+import os, subprocess, sys, tempfile
+from pathlib import Path
+
+from trimmy.exporter import Exporter, unique_copy_path
+from trimmy.models import EditList, Range
+from trimmy.probe import probe
+from trimmy.settings import Settings
+
+
+def make_clip(path: str, seconds=10, audio_tracks=2):
+    cmd = ["ffmpeg", "-y", "-loglevel", "error",
+           "-f", "lavfi", "-i", f"testsrc=size=640x360:rate=30:duration={seconds}"]
+    for i in range(audio_tracks):
+        cmd += ["-f", "lavfi", "-i", f"sine=frequency={440 * (i + 1)}:duration={seconds}"]
+    cmd += ["-map", "0:v"] + sum([["-map", f"{i + 1}:a"] for i in range(audio_tracks)], [])
+    cmd += ["-c:v", "libx264", "-b:v", "2M", "-c:a", "aac", path]
+    subprocess.run(cmd, check=True)
+
+
+def check(label, cond):
+    print(("PASS " if cond else "FAIL ") + label)
+    if not cond:
+        check.failed = True
+check.failed = False
+
+
+def main():
+    s = Settings(encoder="x264")
+    with tempfile.TemporaryDirectory() as d:
+        src = os.path.join(d, "clip.mp4")
+        make_clip(src)
+        info = probe(src)
+        check("probe duration ~10s", abs(info.duration - 10) < 0.3)
+        check("probe sees 2 audio tracks", info.audio_streams == 2)
+
+        # --- edit model
+        e = EditList(10)
+        e.keep_only(2, 8)
+        check("keep_only -> one range", e.kept == [Range(2, 8)])
+        e.remove(4, 5)
+        check("middle cut -> two ranges", e.kept == [Range(2, 4), Range(5, 8)])
+        e.restore(4, 5)
+        check("restore merges back", e.kept == [Range(2, 8)])
+        e = EditList(10); e.set_in(1); e.set_out(9)
+        e.remove(0, 4); e.restore_within_trim(0, 4)
+        e.remove(6, 10); e.restore_within_trim(6, 10)
+        check("cut then restore keeps the trim", e.kept == [Range(1, 9)])
+        snap = e.snapshot(); e.set_in(3); e.load(snap); e.remove(0, 4); e.restore_within_trim(0, 4)
+        check("snapshot carries the trim", e.kept == [Range(1, 9)])
+
+        # --- single trim, copy (not overwrite)
+        e = EditList(info.duration); e.keep_only(2, 7)
+        prog = []
+        res = Exporter().run(src, e, info, s, overwrite=False, on_progress=prog.append)
+        out = probe(res.output_path)
+        check("single trim saves a copy", res.output_path.endswith("clip_trimmed.mp4")
+              and Path(src).exists())
+        check("single trim length ~5s", abs(out.duration - 5) < 0.3)
+        check("single trim keeps 2 audio tracks", out.audio_streams == 2)
+        check("progress reported and reaches 1.0", prog and prog[-1] == 1.0)
+
+        # --- second copy doesn't clobber the first
+        res2 = Exporter().run(src, e, info, s, overwrite=False)
+        check("second copy gets a unique name", res2.output_path != res.output_path)
+
+        # --- middle cut
+        e = EditList(info.duration); e.keep_only(1, 9); e.remove(4, 6)
+        res3 = Exporter().run(src, e, info, s, overwrite=False)
+        out3 = probe(res3.output_path)
+        check("middle cut length ~6s", abs(out3.duration - 6) < 0.4)
+        check("middle cut keeps 2 audio tracks", out3.audio_streams == 2)
+
+        # --- overwrite
+        e = EditList(info.duration); e.keep_only(0, 4)
+        res4 = Exporter().run(src, e, info, s, overwrite=True)
+        new = probe(src)
+        check("overwrite replaces original", res4.overwrote and abs(new.duration - 4) < 0.3)
+        check("overwrite leaves no temp file",
+              not any("trimmy-tmp" in n for n in os.listdir(d)))
+
+        # --- failure leaves original alone
+        bad = EditList(info.duration); bad._ranges = []
+        try:
+            Exporter().run(src, bad, info, s, overwrite=True)
+            check("empty selection is rejected", False)
+        except Exception:
+            check("empty selection is rejected", True)
+        check("original intact after failure", abs(probe(src).duration - 4) < 0.3)
+
+    sys.exit(1 if check.failed else 0)
+
+
+if __name__ == "__main__":
+    main()

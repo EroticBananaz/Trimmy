@@ -1,0 +1,148 @@
+"""Offscreen UI smoke test (no libmpv needed). Saves screenshots to /tmp/shots.
+Run:  python -m tests.test_ui"""
+import os, subprocess, sys, tempfile, time
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from pathlib import Path
+
+from PySide6.QtCore import QCoreApplication, QEventLoop, QPoint, Qt, QTimer
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication
+
+from tests.test_engine import make_clip, check
+from trimmy.settings import Settings
+from trimmy.ui.mainwindow import MainWindow
+from trimmy.ui.theme import stylesheet
+from trimmy.probe import probe
+
+
+def wait(ms):
+    loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
+
+
+def main():
+    shots = Path("/tmp/shots"); shots.mkdir(exist_ok=True)
+    app = QApplication([])
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["APPDATA"] = d
+        clips = []
+        for i, n in enumerate(["2108.26.mp4", "2054.11.mp4", "1932.03.mp4"]):
+            p = os.path.join(d, n); make_clip(p, seconds=60 + i * 30); clips.append(p)
+            os.utime(p, (time.time() - i * 5000, time.time() - i * 5000))
+        s = Settings(last_folder=d, encoder="x264")
+        app.setStyleSheet(stylesheet(s.accent_color))
+        w = MainWindow(s); w.show(); wait(2500)
+        w.grab().save(str(shots / "picker.png"))
+        check("picker lists 3 clips", len(w.picker._rows) == 3)
+        check("picker newest first", list(w.picker._rows)[0].endswith("2108.26.mp4"))
+
+        w.picker.clipChosen.emit(clips[0]); wait(300)
+        ed = w.editor
+        check("editor opened", ed.info is not None and abs(ed.info.duration - 60) < 1)
+        tl = ed.timeline
+        W = tl.width()
+        x = lambda t: int(16 + t / 60 * (W - 32))
+        # drag in-handle to 5s, out-handle to 50s
+        QTest.mousePress(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(0) - 5, 40)); 
+        QTest.mouseMove(tl, QPoint(x(5) - 5, 40)); QTest.mouseRelease(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(5) - 5, 40))
+        check("in-handle drag trims start", abs(ed.edit.kept[0].start - 5) < 0.2)
+        QTest.mousePress(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(60) + 5, 40))
+        QTest.mouseMove(tl, QPoint(x(50) + 5, 40)); QTest.mouseRelease(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(50) + 5, 40))
+        check("out-handle drag trims end", abs(ed.edit.kept[-1].end - 50) < 0.2)
+        check("each handle drag is one undo step", len(ed._undo) == 2)
+        # clicking a handle without dragging leaves the trim and the undo history alone
+        before = ed._state()
+        for hx in (int(tl._x(ed.edit.kept[0].start)) - 5, int(tl._x(ed.edit.kept[-1].end)) + 5):
+            QTest.mouseClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(hx, 40))
+        check("clicking a handle doesn't move it", ed._state() == before and len(ed._undo) == 2)
+        # split at 20 and 30, cut the middle
+        for t in (20, 30):
+            ed._seek(t, True); ed.split()
+        QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(25), 40))
+        check("double-click cuts middle section", len(ed.edit.kept) == 2)
+        ed.undo(); check("undo restores section", len(ed.edit.kept) == 1)
+        ed.redo(); check("redo re-cuts", len(ed.edit.kept) == 2)
+        # start trimmed past the first section's midpoint: double-click still cuts what's kept
+        state = ed._state()
+        ed.edit.set_in(14); ed._refresh()
+        QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(17), 40))
+        check("double-click cuts a partly trimmed section", abs(ed.edit.kept[0].start - 30) < 0.01)
+        QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(10), 40))
+        check("double-click on a removed part brings the section back, up to the trim",
+              abs(ed.edit.kept[0].start - 14) < 0.01 and abs(ed.edit.kept[0].end - 20) < 0.01)
+        n = len(ed._undo)
+        QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(10), 40))
+        check("double-click on the trimmed-away start does nothing",
+              abs(ed.edit.kept[0].start - 14) < 0.01 and len(ed._undo) == n)
+        ed.undo(); ed.undo()
+        check("undo brings back the trim point too",
+              abs(ed.edit.kept[0].start - 14) < 0.01 and abs(ed.edit.trim_in - 14) < 0.01)
+        ed._restore(state)
+        # cut the first section and bring it back: the start trim survives
+        QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(12), 40))
+        QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(12), 40))
+        check("cut then restore keeps the start trim", abs(ed.edit.kept[0].start - 5) < 0.6)
+        ed._seek(40, True); ed.split()
+        QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(45), 40))
+        QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(45), 40))
+        check("cut then restore keeps the end trim", abs(ed.edit.kept[-1].end - 50) < 0.6)
+        ed._restore(state)
+        ed._seek(12.5, True); wait(100)
+        w.grab().save(str(shots / "editor.png"))
+
+        # volume + mute (fake player records what it's told)
+        class Fake:
+            playing = False
+            def __init__(self): self.calls = []
+            def set_volume(self, v): self.calls.append(("vol", v))
+            def set_mute(self, m): self.calls.append(("mute", m))
+            def position(self): return None
+            def seek(self, *a, **k): pass
+            def unload(self): pass
+            def set_playing(self, v): pass
+        fake = ed.player = Fake()
+        ed.volume.setValue(35)
+        check("slider sends volume to player", ("vol", 35) in fake.calls)
+        ed.toggle_mute()
+        check("mute button mutes", ed._muted and fake.calls[-1] == ("mute", True))
+        ed.volume.setValue(60)
+        check("moving slider unmutes", not ed._muted and fake.calls[-1] == ("mute", False))
+        ed.toggle_mute(); ed.toggle_mute()
+        ed._bump_volume(-5); check("down key lowers volume", ed.volume.value() == 55)
+        ed.toggle_mute(); ed._save_audio_prefs()
+        saved = Settings.load()
+        check("volume and mute persist", saved.volume == 55 and saved.muted is True)
+        ed.toggle_mute()
+        w.grab().save(str(shots / "editor_volume.png"))
+        ed.player = None
+
+        # save as copy
+        got = []
+        w.editor.saved.connect(got.append)
+        w.editor.overwrite.setChecked(False)
+        ed.save(); 
+        for _ in range(100):
+            wait(100)
+            if got: break
+        check("save finished", bool(got))
+        out = Path(d) / "2108.26_trimmed.mp4"
+        check("copy exists in same folder", out.exists())
+        if out.exists():
+            check("copy length ~35s", abs(probe(str(out)).duration - 35) < 0.8)
+        check("returned to picker", w.stack.currentWidget() is w.picker)
+        w.picker.show_toast("Saved 2108.26_trimmed.mp4")
+        wait(2500); w.grab().save(str(shots / "picker_after.png"))
+        # remembered window size
+        w.resize(1010, 700)
+        w.close()
+        saved = Settings.load()
+        check("window size saved on close", (saved.win_w, saved.win_h) == (1010, 700))
+        w2 = MainWindow(saved); w2.show_with_saved_state(); wait(200)
+        check("window size restored", (w2.width(), w2.height()) == (1010, 700))
+        check("off-screen position is rejected", not w2._title_visible_at(99999, 99999, 800))
+        check("on-screen position is accepted", w2._title_visible_at(10, 10, 800))
+        w2.close()
+    sys.exit(1 if check.failed else 0)
+
+
+if __name__ == "__main__":
+    main()

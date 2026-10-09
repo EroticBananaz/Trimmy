@@ -1,0 +1,560 @@
+"""Screen 2: preview, timeline, and save."""
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QPointF, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QMessageBox,
+                               QProgressBar, QPushButton, QSlider, QStyle, QVBoxLayout, QWidget)
+
+from ..exporter import ExportCancelled, ExportError, Exporter
+from ..models import EditList
+from ..player import MpvPlayer, PlayerUnavailable
+from ..probe import MediaInfo, probe
+from ..settings import Settings
+from ..util import fmt_time
+from . import icons, theme
+from .timeline import Timeline
+
+
+class CheckBox(QCheckBox):
+    """A checkbox drawn in the app's own style."""
+
+    def __init__(self, text: str, accent: str):
+        super().__init__(text)
+        self._accent = QColor(accent)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFocusPolicy(Qt.NoFocus)
+
+    def sizeHint(self):
+        return QSize(self.fontMetrics().horizontalAdvance(self.text()) + 32, 28)
+
+    def hitButton(self, pos):
+        return self.rect().contains(pos)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        box = self.rect().adjusted(2, (self.height() - 18) // 2, 0, 0)
+        box.setSize(QSize(18, 18))
+        path = QPainterPath()
+        path.addRoundedRect(box, 5, 5)
+        if self.isChecked():
+            p.fillPath(path, self._accent)
+            p.setPen(QPen(QColor("#07140c"), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            c = box.center()
+            p.drawPolyline([QPointF(c.x() - 4.5, c.y()), QPointF(c.x() - 1.2, c.y() + 3.5),
+                            QPointF(c.x() + 4.8, c.y() - 3.5)])
+        else:
+            p.setPen(QPen(QColor(theme.MUTED), 1.5))
+            p.drawPath(path)
+        p.setPen(QColor(theme.TEXT))
+        p.drawText(self.rect().adjusted(30, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text())
+
+
+class ClickSlider(QSlider):
+    """A slider whose handle jumps to wherever you click."""
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self.setValue(QStyle.sliderValueFromPosition(
+                self.minimum(), self.maximum(), int(e.position().x()), self.width()))
+        super().mousePressEvent(e)
+
+
+class _ExportThread(QThread):
+    progress = Signal(float)
+    succeeded = Signal(str)
+    failed = Signal(str)
+    cancelled = Signal()
+
+    def __init__(self, exporter, src, edit, info, settings, overwrite):
+        super().__init__()
+        self.exporter, self.args = exporter, (src, edit, info, settings, overwrite)
+
+    def run(self):
+        try:
+            res = self.exporter.run(*self.args, on_progress=self.progress.emit)
+            self.succeeded.emit(res.output_path)
+        except ExportCancelled:
+            self.cancelled.emit()
+        except ExportError as e:
+            self.failed.emit(str(e))
+        except Exception as e:  # noqa: BLE001
+            self.failed.emit(f"Unexpected error: {e}")
+
+
+class EditorView(QWidget):
+    backRequested = Signal()
+    saved = Signal(str)
+
+    def __init__(self, settings: Settings):
+        super().__init__()
+        self.settings = settings
+        self.player: MpvPlayer | None = None
+        self.path = ""
+        self.info: MediaInfo | None = None
+        self.edit = EditList(1.0)
+        self.cuts: list[float] = []
+        self._undo: list = []
+        self._redo: list = []
+        self._playhead = 0.0
+        self._skip_until = 0.0
+        self._exporting = False
+        self._thread: _ExportThread | None = None
+        self._exporter: Exporter | None = None
+        accent = settings.accent_color
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(28, 6, 28, 16)
+        root.setSpacing(10)
+
+        # top row
+        top = QHBoxLayout()
+        self.back_btn = QPushButton("  Clips")
+        self.back_btn.setObjectName("ghost")
+        self.back_btn.setIcon(icons.icon("back", theme.MUTED, 18))
+        self.back_btn.setCursor(Qt.PointingHandCursor)
+        self.back_btn.clicked.connect(self.go_back)
+        self.title = QLabel("")
+        self.title.setObjectName("title")
+        self.details = QLabel("")
+        self.details.setObjectName("muted")
+        top.addWidget(self.back_btn)
+        top.addSpacing(8)
+        top.addWidget(self.title)
+        top.addStretch()
+        top.addWidget(self.details)
+        root.addLayout(top)
+
+        # video
+        self.video = QWidget()
+        self.video.setAttribute(Qt.WA_NativeWindow)
+        self.video.setStyleSheet("background: #0a0a0b;")
+        self.video.setMinimumHeight(280)
+        vl = QVBoxLayout(self.video)
+        self.video_msg = QLabel("")
+        self.video_msg.setAlignment(Qt.AlignCenter)
+        self.video_msg.setWordWrap(True)
+        self.video_msg.setObjectName("muted")
+        vl.addWidget(self.video_msg)
+        root.addWidget(self.video, 1)
+
+        # timeline
+        self.timeline = Timeline(accent)
+        self.timeline.seekRequested.connect(self._on_seek)
+        self.timeline.trimInRequested.connect(lambda t: self._apply(self.edit.set_in, t))
+        self.timeline.trimOutRequested.connect(lambda t: self._apply(self.edit.set_out, t))
+        self.timeline.sectionToggleRequested.connect(self.toggle_at)
+        self.timeline.dragStarted.connect(self._push_undo)
+        root.addWidget(self.timeline)
+
+        # transport
+        tr = QHBoxLayout()
+        tr.setSpacing(6)
+        self.step_back = self._icon_btn("step-back", "-0.05", lambda: self.step(False))
+        self.play_btn = QPushButton()
+        self.play_btn.setObjectName("play")
+        self.play_btn.setFixedSize(38, 38)
+        self.play_btn.setIconSize(QSize(18, 18))
+        self.play_btn.setCursor(Qt.PointingHandCursor)
+        self.play_btn.setFocusPolicy(Qt.NoFocus)
+        self.play_btn.setToolTip("Play / pause (Space)")
+        self.play_btn.clicked.connect(self.toggle_play)
+        self.step_fwd = self._icon_btn("step-fwd", "+0.05", lambda: self.step(True))
+        self.time_lbl = QLabel("0:00.00 / 0:00")
+        self.time_lbl.setStyleSheet("font-weight: 600; padding-left: 10px;")
+        self.keep_lbl = QLabel("")
+        self.keep_lbl.setObjectName("muted")
+        for w in (self.step_back, self.play_btn, self.step_fwd, self.time_lbl):
+            tr.addWidget(w)
+        tr.addStretch()
+        tr.addWidget(self.keep_lbl)
+        tr.addSpacing(18)
+        self.mute_btn = self._icon_btn("volume-2", "Mute (M)", self.toggle_mute)
+        self.volume = ClickSlider(Qt.Horizontal)
+        self.volume.setRange(0, 100)
+        self.volume.setValue(max(0, min(100, int(settings.volume))))
+        self.volume.setFixedWidth(110)
+        self.volume.setFocusPolicy(Qt.NoFocus)
+        self.volume.setCursor(Qt.PointingHandCursor)
+        self.volume.setToolTip("Volume (↑ / ↓)")
+        self.volume.valueChanged.connect(self._volume_changed)
+        self._muted = bool(settings.muted)
+        self._prefs_timer = QTimer(self)
+        self._prefs_timer.setSingleShot(True)
+        self._prefs_timer.setInterval(500)
+        self._prefs_timer.timeout.connect(self._save_audio_prefs)
+        tr.addWidget(self.mute_btn)
+        tr.addWidget(self.volume)
+        self._update_mute_icon()
+        root.addLayout(tr)
+        self._set_play_icon(False)
+
+        line = QFrame()
+        line.setObjectName("line")
+        root.addWidget(line)
+
+        # bottom bar
+        bottom = QHBoxLayout()
+        self.hint = QLabel("Space play  ·  I / O set start / end  ·  S split  ·  Del cut section  ·  Ctrl+Z undo")
+        self.hint.setObjectName("muted")
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 1000)
+        self.progress.setTextVisible(False)
+        self.progress.hide()
+        self.status = QLabel("")
+        self.status.setObjectName("muted")
+        self.status.hide()
+        self.overwrite = CheckBox("Overwrite?", accent)
+        self.overwrite.setChecked(settings.overwrite)
+        self.overwrite.setToolTip("Unchecked: saves a copy next to the original.\n"
+                                  "Checked: replaces the original file.")
+        self.save_btn = QPushButton("  Save")
+        self.save_btn.setObjectName("primary")
+        self.save_btn.setIcon(icons.icon("save", "#07140c", 18))
+        self.save_btn.setCursor(Qt.PointingHandCursor)
+        self.save_btn.setFocusPolicy(Qt.NoFocus)
+        self.save_btn.clicked.connect(self.save)
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.setObjectName("pill")
+        self.cancel_btn.setCursor(Qt.PointingHandCursor)
+        self.cancel_btn.clicked.connect(self._cancel_export)
+        self.cancel_btn.hide()
+        bottom.addWidget(self.hint)
+        bottom.addWidget(self.progress, 1)
+        bottom.addWidget(self.status)
+        bottom.addStretch()
+        bottom.addWidget(self.overwrite)
+        bottom.addSpacing(14)
+        bottom.addWidget(self.cancel_btn)
+        bottom.addWidget(self.save_btn)
+        root.addLayout(bottom)
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(33)
+        self._timer.timeout.connect(self._tick)
+
+        for keys, fn in (("Space", self.toggle_play), ("Left", lambda: self.step(False)),
+                         ("Right", lambda: self.step(True)),
+                         ("Shift+Left", lambda: self.nudge(-1.0)), ("Shift+Right", lambda: self.nudge(1.0)),
+                         ("I", self.mark_in), ("O", self.mark_out), ("S", self.split),
+                         ("Delete", lambda: self.toggle_at(self._playhead)),
+                         ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
+                         ("M", self.toggle_mute), ("Up", lambda: self._bump_volume(5)),
+                         ("Down", lambda: self._bump_volume(-5)), ("Ctrl+S", self.save), ("Escape", self.go_back)):
+            QShortcut(QKeySequence(keys), self, activated=fn)
+
+    def _icon_btn(self, name, tip, slot):
+        b = QPushButton()
+        b.setObjectName("icon")
+        b.setIcon(icons.icon(name, theme.TEXT, 20))
+        b.setIconSize(QSize(20, 20))
+        b.setToolTip(tip)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setFocusPolicy(Qt.NoFocus)
+        b.clicked.connect(slot)
+        return b
+
+    # ---- volume --------------------------------------------------------
+    def _apply_audio(self):
+        if self.player:
+            self.player.set_volume(self.volume.value())
+            self.player.set_mute(self._muted)
+
+    def _update_mute_icon(self):
+        v = self.volume.value()
+        name = "volume-x" if (self._muted or v == 0) else ("volume-1" if v < 50 else "volume-2")
+        self.mute_btn.setIcon(icons.icon(name, theme.MUTED if self._muted else theme.TEXT, 20))
+        self.mute_btn.setToolTip("Unmute (M)" if self._muted else "Mute (M)")
+
+    def _volume_changed(self, value: int):
+        if self._muted and value > 0:
+            self._muted = False            # moving the slider un-mutes
+        self._apply_audio()
+        self._update_mute_icon()
+        self._prefs_timer.start()
+
+    def toggle_mute(self):
+        self._muted = not self._muted
+        if not self._muted and self.volume.value() == 0:
+            self.volume.setValue(50)
+        self._apply_audio()
+        self._update_mute_icon()
+        self._prefs_timer.start()
+
+    def _bump_volume(self, delta: int):
+        self.volume.setValue(max(0, min(100, self.volume.value() + delta)))
+
+    def _save_audio_prefs(self):
+        self.settings.volume = self.volume.value()
+        self.settings.muted = self._muted
+        self.settings.save()
+
+    def _set_play_icon(self, playing: bool):
+        self.play_btn.setIcon(icons.icon("pause" if playing else "play", self.settings.accent_color, 18))
+
+    # ---- opening / closing --------------------------------------------
+    def open(self, path: str):
+        self.path = path
+        self.title.setText(Path(path).name)
+        self.status.hide()
+        try:
+            self.info = probe(path)
+        except Exception as e:  # noqa: BLE001
+            QMessageBox.warning(self, "Can't open this clip", str(e))
+            self.backRequested.emit()
+            return
+        self.details.setText(f"{self.info.width}×{self.info.height}  ·  {self.info.fps:.0f} fps")
+        self.edit = EditList(self.info.duration)
+        self.cuts, self._undo, self._redo = [], [], []
+        self._playhead = 0.0
+        self._refresh()
+
+        if self.player is None:
+            try:
+                self.player = MpvPlayer(self.video)
+                self.video_msg.hide()
+            except PlayerUnavailable as e:
+                self.video_msg.setText(str(e))
+            self._apply_audio()
+        if self.player:
+            self.player.load(path)
+        self._timer.start()
+        self.setFocus()
+
+    def go_back(self):
+        if self._exporting:
+            return
+        self._timer.stop()
+        if self.player:
+            self.player.unload()
+        self.backRequested.emit()
+
+    def shutdown(self):
+        self._timer.stop()
+        if self._prefs_timer.isActive():
+            self._prefs_timer.stop()
+            self._save_audio_prefs()
+        if self._exporter:
+            self._exporter.cancel()
+        if self._thread:
+            self._thread.wait(3000)
+        if self.player:
+            self.player.shutdown()
+
+    # ---- editing state -------------------------------------------------
+    def _state(self):
+        return (self.edit.snapshot(), list(self.cuts))
+
+    def _push_undo(self, state=None):
+        self._undo.append(state or self._state())
+        self._undo = self._undo[-100:]
+        self._redo.clear()
+
+    def _restore(self, state):
+        self.edit.load(state[0])
+        self.cuts = list(state[1])
+        self._refresh()
+
+    def undo(self):
+        if self._undo and not self._exporting:
+            self._redo.append(self._state())
+            self._restore(self._undo.pop())
+
+    def redo(self):
+        if self._redo and not self._exporting:
+            self._undo.append(self._state())
+            self._restore(self._redo.pop())
+
+    def _apply(self, fn, t):
+        if not self._exporting:
+            fn(t)
+            self._refresh()
+
+    def mark_in(self):
+        if not self._exporting:
+            self._push_undo()
+            self._apply(self.edit.set_in, self._playhead)
+
+    def mark_out(self):
+        if not self._exporting:
+            self._push_undo()
+            self._apply(self.edit.set_out, self._playhead)
+
+    def split(self):
+        t = self._playhead
+        if self._exporting or t < 0.2 or t > self.edit.duration - 0.2:
+            return
+        if any(abs(c - t) < 0.1 for c in self.cuts):
+            return
+        self._push_undo()
+        self.cuts = sorted(self.cuts + [t])
+        self._refresh()
+
+    def _bounds(self):
+        return [0.0] + self.cuts + [self.edit.duration]
+
+    def toggle_at(self, t: float):
+        if self._exporting:
+            return
+        b = self._bounds()
+        for a, z in zip(b, b[1:]):
+            if a <= t < z or (t >= z and z == b[-1]):
+                before = self._state()
+                # go by what's under the cursor: the section may be partly trimmed away
+                if self.edit.is_kept(min(max(t, a), z - 1e-6)):
+                    self.edit.remove(a, z)
+                else:
+                    self.edit.restore_within_trim(a, z)
+                if self._state() != before:      # nothing to bring back outside the handles
+                    self._push_undo(before)
+                    self._refresh()
+                return
+
+    def _refresh(self):
+        kept = [(r.start, r.end) for r in self.edit.kept]
+        self.timeline.set_state(self.edit.duration, self.cuts, kept, self._playhead)
+        total = self.edit.duration
+        self.keep_lbl.setText(f"Keeping {fmt_time(self.edit.kept_duration)} of {fmt_time(total)}")
+        self.save_btn.setEnabled(bool(kept) and not self._exporting)
+        self._update_time()
+
+    def _update_time(self):
+        self.time_lbl.setText(f"{fmt_time(self._playhead, ms=True)}  /  {fmt_time(self.edit.duration)}")
+
+    # ---- playback ------------------------------------------------------
+    def toggle_play(self):
+        if not self.player or self._exporting:
+            return
+        if not self.player.playing:
+            if not self.edit.is_kept(self._playhead) and self.edit.kept:
+                nxt = next((r.start for r in self.edit.kept if r.start > self._playhead),
+                           self.edit.kept[0].start)
+                self._seek(nxt, True)
+            self.player.set_playing(True)
+        else:
+            self.player.set_playing(False)
+        self._set_play_icon(self.player.playing)
+
+    def step(self, forward: bool):
+        if self.player and not self._exporting:
+            self.player.set_playing(False)
+            self._set_play_icon(False)
+            self._seek(min(max(self._playhead + (0.05 if forward else -0.05), 0), self.edit.duration), True)
+
+    def nudge(self, seconds: float):
+        self._seek(min(max(self._playhead + seconds, 0), self.edit.duration), True)
+
+    def _seek(self, t: float, exact: bool):
+        self._playhead = t
+        self.timeline.set_playhead(t)
+        self._update_time()
+        if self.player:
+            self.player.seek(t, exact)
+
+    def _on_seek(self, t: float, final: bool):
+        if not self._exporting:
+            self._seek(t, final)
+
+    def _tick(self):
+        if not self.player or self.timeline.dragging or self._exporting:
+            return
+        t = self.player.position()
+        if t is None:
+            return
+        playing = self.player.playing
+        if playing and self.edit.kept and time.monotonic() > self._skip_until \
+                and not self.edit.is_kept(t):
+            nxt = next((r.start for r in self.edit.kept if r.start > t), None)
+            if nxt is None:                       # ran past the last kept section
+                self.player.set_playing(False)
+                self._set_play_icon(False)
+                self._seek(self.edit.kept[-1].end, True)
+                return
+            self._skip_until = time.monotonic() + 0.4   # preview skips cut sections
+            self.player.seek(nxt, True)
+            t = nxt
+        if abs(t - self._playhead) > 1e-3:
+            self._playhead = t
+            self.timeline.set_playhead(t)
+            self._update_time()
+        if self._play_icon_stale(playing):
+            self._set_play_icon(playing)
+
+    def _play_icon_stale(self, playing: bool) -> bool:
+        stale = getattr(self, "_shown_playing", None) != playing
+        self._shown_playing = playing
+        return stale
+
+    # ---- saving --------------------------------------------------------
+    def save(self):
+        if self._exporting or not self.info or not self.edit.kept:
+            return
+        if self.edit.is_untouched:
+            self._flash("Nothing trimmed yet")
+            return
+        overwrite = self.overwrite.isChecked()
+        self.settings.overwrite = overwrite
+        self.settings.save()
+        if self.player:
+            self.player.set_playing(False)
+            if overwrite:
+                self.player.unload()     # release the file so it can be replaced
+        self._set_exporting(True)
+        self._exporter = Exporter()
+        self._thread = _ExportThread(self._exporter, self.path, self.edit, self.info,
+                                     self.settings, overwrite)
+        self._thread.progress.connect(lambda f: self.progress.setValue(int(f * 1000)))
+        self._thread.succeeded.connect(self._export_done)
+        self._thread.failed.connect(self._export_failed)
+        self._thread.cancelled.connect(self._export_cancelled)
+        self._thread.start()
+
+    def _cancel_export(self):
+        if self._exporter:
+            self.cancel_btn.setEnabled(False)
+            self._exporter.cancel()
+
+    def _set_exporting(self, on: bool):
+        self._exporting = on
+        self.hint.setVisible(not on)
+        self.progress.setVisible(on)
+        self.cancel_btn.setVisible(on)
+        self.cancel_btn.setEnabled(True)
+        self.save_btn.setVisible(not on)
+        self.overwrite.setEnabled(not on)
+        self.timeline.setEnabled(not on)
+        if on:
+            self.progress.setValue(0)
+            self.status.hide()
+        self._refresh()
+
+    def _export_done(self, out_path: str):
+        self._set_exporting(False)
+        self._timer.stop()
+        if self.player:
+            self.player.unload()
+        self.saved.emit(f"Saved {Path(out_path).name}")
+
+    def _restore_player(self):
+        if self.player and Path(self.path).exists():
+            self.player.load(self.path)
+            QTimer.singleShot(300, lambda: self.player and self.player.seek(self._playhead, True))
+
+    def _export_failed(self, msg: str):
+        self._set_exporting(False)
+        self._restore_player()
+        QMessageBox.warning(self, "Couldn't save", msg)
+
+    def _export_cancelled(self):
+        self._set_exporting(False)
+        self._restore_player()
+        self._flash("Save cancelled")
+
+    def _flash(self, text: str):
+        self.status.setText(text)
+        self.status.show()
+        QTimer.singleShot(3000, self.status.hide)

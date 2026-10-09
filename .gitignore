@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# libmpv is a 117 MB download, not source (see README for where to get it)
+*.dll
+
+# export leftovers
+*.trimmy-tmp
+
+# editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Claude Code local settings
+.claude/settings.local.json

@@ -1,0 +1,36 @@
+# Trimmy
+
+A quick, simple video trimmer for Windows. Personal use.
+
+## Run it
+Double-click `Trimmy.pyw`  (or run `python -m trimmy`).
+Keep `libmpv-2.dll` in this folder (or anywhere on your PATH).
+
+## Launcher shortcut
+Run `Create Shortcut.bat` once. It puts a Trimmy shortcut (green scissors icon) on your
+Desktop and in the Start menu. Right-click it to pin to the taskbar or Start.
+If you ever move this folder, run it again.
+
+## Using it
+1. Pick your clips folder (it remembers it). Click a clip.
+2. Drag the green end handles to trim the start and end, or press I / O at the playhead.
+3. Optional middle cut: press S to split at the playhead, then double-click a section
+   (or press Delete) to cut it out. Do it again to bring it back.
+4. Tick "Overwrite?" to replace the original, or leave it off to save `name_trimmed.mp4`
+   next to it. Click Save.
+
+Keys: Space play/pause, Left/Right one frame, Shift+Left/Right one second,
+I / O set start / end, S split, Del cut section, Ctrl+Z / Ctrl+Y undo / redo,
+M mute, Up / Down volume, Esc back.
+
+## Checks
+    python check_setup.py            # is this PC ready?
+    python -m tests.test_engine      # export engine tests
+    python -m tests.test_ui          # screen tests (no video player needed)
+
+## Layout
+    trimmy/models.py    what's kept (list of ranges; handles, middle cuts, undo-ready)
+    trimmy/exporter.py  ffmpeg re-encode, Overwrite? logic, all audio tracks
+    trimmy/player.py    libmpv preview
+    trimmy/ui/          theme, icons, title bar, timeline, picker, editor, window
+    trimmy/settings.py  settings file (%APPDATA%\Trimmy\settings.json)
