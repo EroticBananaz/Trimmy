@@ -142,7 +142,7 @@ class Exporter:
         try:
             self._proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                creationflags=NO_WINDOW)
+                encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
             # Drain stderr on a thread so ffmpeg never blocks on a full pipe.
             t = threading.Thread(
                 target=lambda: stderr_lines.extend(self._proc.stderr), daemon=True)

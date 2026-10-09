@@ -90,6 +90,25 @@ def main():
             check("empty selection is rejected", True)
         check("original intact after failure", abs(probe(src).duration - 4) < 0.3)
 
+        # --- names outside the Windows default codepage (curly quotes)
+        odd = os.path.join(d, "clip “final”.mp4")
+        make_clip(odd)
+        try:
+            oinfo = probe(odd)
+            check("odd filename opens", abs(oinfo.duration - 10) < 0.3)
+            e = EditList(oinfo.duration); e.keep_only(2, 7)
+            res5 = Exporter().run(odd, e, oinfo, s, overwrite=False)
+            check("odd filename exports", abs(probe(res5.output_path).duration - 5) < 0.3)
+        except Exception as ex:
+            check(f"odd filename opens and exports ({type(ex).__name__})", False)
+        broken = os.path.join(d, "broken “clip”.mp4")
+        Path(broken).write_bytes(b"not a video")
+        try:
+            Exporter().run(broken, e, info, s, overwrite=False)
+            check("odd filename: ffmpeg's error is reported", False)
+        except Exception as ex:
+            check("odd filename: ffmpeg's error is reported", "“clip”" in str(ex))
+
     sys.exit(1 if check.failed else 0)
 
 

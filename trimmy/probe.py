@@ -33,7 +33,8 @@ def probe(path: str) -> MediaInfo:
     r = subprocess.run(
         [ffprobe, "-v", "error", "-print_format", "json",
          "-show_streams", "-show_format", path],
-        capture_output=True, text=True, creationflags=NO_WINDOW)
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        creationflags=NO_WINDOW)
     if r.returncode != 0:
         raise RuntimeError(f"Could not read video: {r.stderr.strip()}")
     data = json.loads(r.stdout)
