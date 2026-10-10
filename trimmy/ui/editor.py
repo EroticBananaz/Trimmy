@@ -302,13 +302,14 @@ class EditorView(QWidget):
         self.play_btn.setIcon(icons.icon("pause" if playing else "play", self.settings.accent_color, 18))
 
     # ---- opening / closing --------------------------------------------
-    def open(self, path: str):
+    def open(self, path: str, info: MediaInfo | None = None):
+        """info: what the picker already read about this file, to skip a second ffprobe."""
         self.path = path
         self.title.setText(Path(path).name)
         self.status.hide()
         self._sync_overwrite()
         try:
-            self.info = probe(path)
+            self.info = info or probe(path)
         except Exception as e:  # noqa: BLE001
             log.error("Can't open %s: %s", path, e)
             QMessageBox.warning(self, "Can't open this clip", str(e))

@@ -14,6 +14,8 @@ from trimmy import log as trimmy_log
 from trimmy.settings import Settings
 from trimmy.ui.mainwindow import MainWindow
 from trimmy.ui.picker import prune_thumbs, thumbs_dir
+import trimmy.ui.editor as editor_mod
+import trimmy.ui.picker as picker_mod
 from trimmy.ui.theme import stylesheet
 from trimmy.probe import probe
 
@@ -57,6 +59,7 @@ def main():
         check("thumbnails are cached", len(thumbs) == 3)
         for f in thumbs:
             os.utime(f, (month_ago, month_ago))
+        w.picker._loaded.clear()                 # as on a new launch: thumbnails come from disk
         w.picker.refresh(); wait(1500)
         unused = thumbs_dir() / "unused.jpg"; unused.write_bytes(b"old thumbnail")
         os.utime(unused, (month_ago, month_ago))
@@ -67,8 +70,33 @@ def main():
               sorted(p.name for p in thumbs_dir().iterdir())
               == sorted([f.name for f in thumbs] + ["notes.txt"]))
 
+        # coming back to the list doesn't read unchanged clips again
+        probed = []
+        real_probe = picker_mod.probe
+        def counting_probe(path):
+            probed.append(os.path.basename(path)); return real_probe(path)
+        picker_mod.probe = editor_mod.probe = counting_probe
+        w.picker.refresh()
+        check("unchanged clips are shown at once, without ffprobe",
+              all(r.length.text() for r in w.picker._rows.values()) and not probed)
+        make_clip(os.path.join(d, "added.mp4"), seconds=5)
+        os.utime(clips[1])                           # counts as changed
+        w.picker.refresh(); wait(1500)
+        check("only new and changed clips are read",
+              sorted(probed) == ["2054.11.mp4", "added.mp4"] and len(w.picker._rows) == 4
+              and all(r.length.text() for r in w.picker._rows.values()))
+        os.remove(os.path.join(d, "added.mp4")); probed.clear()
+        for _ in range(6):
+            w.picker._loaded.clear(); w.picker.refresh()
+        wait(1500)
+        check("jobs queued for an old list are dropped", len(probed) < 18
+              and all(r.length.text() for r in w.picker._rows.values()))
+        probed.clear()
+
         w.picker.clipChosen.emit(clips[0]); wait(300)
         ed = w.editor
+        check("the editor reuses what the list read", not probed)
+        picker_mod.probe, editor_mod.probe = real_probe, real_probe
         check("editor opened", ed.info is not None and abs(ed.info.duration - 60) < 1)
         tl = ed.timeline
         W = tl.width()

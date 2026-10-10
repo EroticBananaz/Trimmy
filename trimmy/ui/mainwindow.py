@@ -73,7 +73,7 @@ class MainWindow(QWidget):
     # ---- navigation ----------------------------------------------------
     def _open_clip(self, path: str):
         self.stack.setCurrentWidget(self.editor)
-        self.editor.open(path)
+        self.editor.open(path, self.picker.info_for(path))
 
     def _show_picker(self):
         self.stack.setCurrentWidget(self.picker)

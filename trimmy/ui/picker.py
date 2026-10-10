@@ -56,24 +56,29 @@ def _rounded(px: QPixmap, radius: int = 8) -> QPixmap:
     return out
 
 
+def _file_key(path: str | Path) -> tuple[str, int, int]:
+    """Identifies one version of a file: it changes when the file does."""
+    st = os.stat(path)
+    return (str(path), st.st_mtime_ns, st.st_size)
+
+
 class _Signals(QObject):
-    done = Signal(int, str, object, object)   # generation, path, QImage|None, MediaInfo|None
+    done = Signal(object, object, object)     # file key, QImage|None, MediaInfo|None
 
 
 class _ThumbJob(QRunnable):
-    def __init__(self, gen: int, path: str, signals: _Signals):
+    def __init__(self, key: tuple, signals: _Signals):
         super().__init__()
-        self.gen, self.path, self.signals = gen, path, signals
+        self.key, self.path, self.signals = key, key[0], signals
 
     def run(self):
         info, img = None, None
         try:
             info = probe(self.path)
-            st = os.stat(self.path)
-            key = hashlib.sha1(f"{self.path}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:20]
+            name = hashlib.sha1("|".join(map(str, self.key)).encode()).hexdigest()[:20]
             cache = thumbs_dir()
             cache.mkdir(parents=True, exist_ok=True)
-            jpg = cache / f"{key}.jpg"
+            jpg = cache / f"{name}.jpg"
             ffmpeg = find_ffmpeg()
             if jpg.exists():
                 os.utime(jpg)             # mark as still in use, see prune_thumbs
@@ -88,7 +93,7 @@ class _ThumbJob(QRunnable):
                 img = QImage(str(jpg))
         except Exception:  # noqa: BLE001  (a bad file shouldn't break the list)
             pass
-        self.signals.done.emit(self.gen, self.path, img, info)
+        self.signals.done.emit(self.key, img, info)
 
 
 class ClipRow(QFrame):
@@ -155,8 +160,11 @@ class PickerView(QWidget):
     def __init__(self, settings: Settings):
         super().__init__()
         self.settings = settings
-        self._gen = 0
         self._rows: dict[str, ClipRow] = {}
+        self._keys: dict[str, tuple] = {}      # path -> file key of the listed version
+        # what a finished job found, by file key, so coming back to the list
+        # doesn't run ffprobe again for clips that haven't changed
+        self._loaded: dict[tuple, tuple] = {}
         self._signals = _Signals()
         self._signals.done.connect(self._on_thumb)
         self._pool = QThreadPool()
@@ -236,12 +244,20 @@ class PickerView(QWidget):
         self.settings.save()
         self.refresh()
 
+    def info_for(self, path: str) -> MediaInfo | None:
+        """What the list already knows about a clip, if the file hasn't changed since."""
+        try:
+            return self._loaded.get(_file_key(path), (None, None))[1]
+        except OSError:
+            return None
+
     def refresh(self):
-        self._gen += 1
+        self._pool.clear()                     # jobs still queued are for the old list
         for row in self._rows.values():
             row.setParent(None)
             row.deleteLater()
         self._rows.clear()
+        self._keys.clear()
 
         folder = Path(self.path_edit.text().strip().strip('"')) if self.path_edit.text().strip() else None
         if folder is None:
@@ -256,23 +272,28 @@ class PickerView(QWidget):
         for f in folder.iterdir():
             if f.is_file() and f.suffix.lower() in exts and not is_temp_file(f):
                 try:
-                    files.append((f.stat().st_mtime, f))
+                    files.append(_file_key(f))
                 except OSError:
                     pass
-        files.sort(reverse=True)
+        files.sort(key=lambda k: k[1], reverse=True)
         files = files[: self.settings.max_recent]
+        self._loaded = {k: v for k, v in self._loaded.items() if k in files}
         if not files:
             self._show_empty("No video files found in this folder.")
             return
 
         self.empty.hide()
         self.heading.setText(f"Recent clips  ·  newest {len(files)}")
-        for i, (_, f) in enumerate(files):
-            row = ClipRow(str(f))
+        for i, key in enumerate(files):
+            row = ClipRow(key[0])
             row.clicked.connect(self.clipChosen)
-            self._rows[str(f)] = row
+            self._rows[key[0]] = row
+            self._keys[key[0]] = key
             self.list_lay.insertWidget(i, row)
-            self._pool.start(_ThumbJob(self._gen, str(f), self._signals))
+            if key in self._loaded:
+                row.set_loaded(*self._loaded[key])
+            else:
+                self._pool.start(_ThumbJob(key, self._signals))
 
     def _show_empty(self, text: str):
         self.heading.setText("Recent clips")
@@ -280,9 +301,9 @@ class PickerView(QWidget):
         self.empty.setMinimumHeight(200)
         self.empty.show()
 
-    def _on_thumb(self, gen: int, path: str, img, info):
-        if gen != self._gen:
+    def _on_thumb(self, key: tuple, img, info):
+        if self._keys.get(key[0]) != key:      # from an old list, or the file has changed
             return
-        row = self._rows.get(path)
-        if row is not None:
-            row.set_loaded(img, info)
+        if info is not None and img is not None:   # anything missing is tried again next time
+            self._loaded[key] = (img, info)
+        self._rows[key[0]].set_loaded(img, info)
