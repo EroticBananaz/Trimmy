@@ -38,6 +38,19 @@ def main():
         check("picker lists 3 clips", len(w.picker._rows) == 3)
         check("picker newest first", list(w.picker._rows)[0].endswith("2108.26.mp4"))
 
+        # resize cursor at the window edge doesn't stick once the pointer moves inside
+        QTest.mouseMove(w, QPoint(2, 300)); wait(50)
+        check("window edge shows a resize cursor", w.cursor().shape() == Qt.SizeHorCursor)
+        QTest.mouseMove(w, QPoint(300, 20)); wait(50)
+        check("resize cursor is gone over the title bar",
+              w.childAt(300, 20).cursor().shape() == Qt.ArrowCursor)
+        QTest.mouseMove(w, QPoint(2, 300)); wait(50)
+        host = w.picker.list_host                    # the empty part of the list, below the rows
+        spot = host.mapTo(w, QPoint(host.width() // 2, host.height() - 20))
+        QTest.mouseMove(w, spot); wait(50)
+        check("resize cursor is gone over the clip list",
+              w.childAt(spot) is host and host.cursor().shape() == Qt.ArrowCursor)
+
         # thumbnail cache: thumbnails still in use are kept, old unused ones go
         month_ago = time.time() - 40 * 86400
         thumbs = sorted(thumbs_dir().glob("*.jpg"))

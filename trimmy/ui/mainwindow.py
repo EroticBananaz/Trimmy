@@ -35,6 +35,10 @@ class MainWindow(QWidget):
         self.stack.addWidget(self.editor)
         self._outer.addWidget(self.titlebar)
         self._outer.addWidget(self.stack, 1)
+        # Children would inherit the window's resize cursor, and not every child
+        # passes mouse moves up to clear it; their own cursor stops it sticking.
+        self.titlebar.setCursor(Qt.ArrowCursor)
+        self.stack.setCursor(Qt.ArrowCursor)
 
         self.picker.clipChosen.connect(self._open_clip)
         self.editor.backRequested.connect(self._show_picker)
