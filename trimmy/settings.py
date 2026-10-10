@@ -2,14 +2,53 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
+
+log = logging.getLogger("trimmy")      # same logger as log.py, which imports this module
+ENCODERS = ("auto", "nvenc", "x264")
 
 
 def settings_path() -> Path:
     base = os.environ.get("APPDATA") or str(Path.home())
     return Path(base) / "Trimmy" / "settings.json"
+
+
+def _clean(name: str, v, default):
+    """A value read from the file, in the form the app expects.
+    Raises ValueError if it can't be used; the default is kept then."""
+    def need(ok: bool):
+        if not ok:
+            raise ValueError
+    is_int = isinstance(v, int) and not isinstance(v, bool)
+    if name == "accent_color":
+        need(isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) is not None)
+    elif name == "encoder":
+        need(v in ENCODERS)
+    elif name == "bitrate_factor":
+        need((is_int or isinstance(v, float)) and 0.1 <= v <= 10)
+        return float(v)
+    elif name == "volume":
+        need(is_int)
+        return min(max(v, 0), 100)
+    elif name in ("win_x", "win_y"):
+        need(v is None or is_int)
+    elif name == "max_recent":
+        need(is_int and v >= 1)
+    elif name == "video_extensions":
+        need(isinstance(v, (list, tuple)) and v
+             and all(isinstance(x, str) and re.fullmatch(r"\.\w+", x) for x in v))
+        return tuple(x.lower() for x in v)
+    elif isinstance(default, bool):
+        need(isinstance(v, bool))
+    elif isinstance(default, int):         # win_w, win_h
+        need(is_int and v >= 0)
+    else:                                  # last_folder
+        need(isinstance(v, str))
+    return v
 
 
 @dataclass
@@ -35,15 +74,34 @@ class Settings:
         s = cls()
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        except FileNotFoundError:
             return s
-        known = {f.name for f in fields(cls)}
-        for k, v in data.items():
-            if k in known:
-                setattr(s, k, tuple(v) if k == "video_extensions" else v)
+        except (OSError, ValueError) as e:
+            log.warning("Settings file can't be read, using defaults: %s", e)
+            return s
+        if not isinstance(data, dict):
+            log.warning("Settings file isn't a JSON object, using defaults")
+            return s
+        for f in fields(cls):
+            if f.name in data:
+                try:
+                    setattr(s, f.name, _clean(f.name, data[f.name], getattr(s, f.name)))
+                except ValueError:
+                    log.warning("Ignoring bad setting %s = %r", f.name, data[f.name])
         return s
 
     def save(self, path: Path | None = None) -> None:
         path = path or settings_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        # Write a new file and swap it in, so a crash or a full disk mid-write
+        # can't leave a half-written settings file behind.
+        tmp = path.with_name(path.name + ".tmp")
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as e:
+            log.warning("Settings couldn't be saved: %s", e)
+            try:
+                tmp.unlink()
+            except OSError:
+                pass

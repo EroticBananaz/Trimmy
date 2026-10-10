@@ -1,7 +1,7 @@
 """Engine tests: build a small synthetic clip and export it several ways.
 Run from the project folder:  python -m tests.test_engine
 Uses the x264 encoder so it works on any machine (including without a GPU)."""
-import os, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
 from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_command,
@@ -30,6 +30,53 @@ def check(label, cond):
     if not cond:
         check.failed = True
 check.failed = False
+
+
+def settings_checks():
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "Trimmy" / "settings.json"
+        s = Settings(last_folder=r"D:\Clips", volume=35, overwrite=True, win_x=-40,
+                     video_extensions=(".mp4", ".mkv"))
+        s.save(f)
+        check("settings round-trip", Settings.load(f) == s)
+        check("settings save leaves no temp file", os.listdir(f.parent) == ["settings.json"])
+
+        # a save that fails part-way keeps the old file
+        good = f.read_text(encoding="utf-8")
+        real_replace = os.replace
+        def fail(*a):
+            raise OSError("disk full")
+        os.replace = fail
+        try:
+            Settings(volume=1).save(f)
+            check("a failed settings save doesn't crash", True)
+        except OSError:
+            check("a failed settings save doesn't crash", False)
+        finally:
+            os.replace = real_replace
+        check("a failed settings save keeps the old file",
+              f.read_text(encoding="utf-8") == good and os.listdir(f.parent) == ["settings.json"])
+
+        # bad values fall back to the default; good ones next to them are kept
+        f.write_text(json.dumps({
+            "accent_color": "green", "volume": "loud", "win_w": "wide", "win_x": 1.5,
+            "max_recent": 0, "video_extensions": ".mp4", "last_folder": 5, "muted": 1,
+            "encoder": "vp9", "bitrate_factor": "high", "overwrite": True, "win_h": 700,
+            "no_such_setting": 1}), encoding="utf-8")
+        got, base = Settings.load(f), Settings()
+        bad = ("accent_color", "volume", "win_w", "win_x", "max_recent", "video_extensions",
+               "last_folder", "muted", "encoder", "bitrate_factor")
+        check("bad settings fall back to defaults",
+              all(getattr(got, k) == getattr(base, k) for k in bad))
+        check("good settings next to bad ones are kept", got.overwrite is True and got.win_h == 700)
+        f.write_text(json.dumps({"volume": 250, "bitrate_factor": 2,
+                                 "video_extensions": [".MP4", ".mkv"]}), encoding="utf-8")
+        got = Settings.load(f)
+        check("settings are tidied on load", got.volume == 100 and got.bitrate_factor == 2.0
+              and isinstance(got.bitrate_factor, float) and got.video_extensions == (".mp4", ".mkv"))
+        for label, text in (("not an object", "[1, 2]"), ("cut short", '{"volume": 4'), ("empty", "")):
+            f.write_text(text, encoding="utf-8")
+            check(f"settings file that is {label} gives defaults", Settings.load(f) == Settings())
 
 
 def main():
@@ -183,6 +230,7 @@ def main():
         check("webm export leaves no temp file",
               not any("trimmy-tmp" in n for n in os.listdir(d)))
 
+    settings_checks()
     sys.exit(1 if check.failed else 0)
 
 
