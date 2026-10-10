@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QMessageB
                                QProgressBar, QPushButton, QSlider, QStyle, QVBoxLayout, QWidget)
 
 from ..exporter import ExportCancelled, ExportError, Exporter, can_overwrite
+from ..log import log
 from ..models import EditList
 from ..player import MpvPlayer, PlayerUnavailable
 from ..probe import MediaInfo, probe
@@ -75,14 +76,19 @@ class _ExportThread(QThread):
         self.exporter, self.args = exporter, (src, edit, info, settings, overwrite)
 
     def run(self):
+        started = time.monotonic()
         try:
             res = self.exporter.run(*self.args, on_progress=self.progress.emit)
+            log.info("Saved %s in %.1fs", res.output_path, time.monotonic() - started)
             self.succeeded.emit(res.output_path)
         except ExportCancelled:
+            log.info("Export cancelled")
             self.cancelled.emit()
         except ExportError as e:
+            log.error("Export failed: %s", e)
             self.failed.emit(str(e))
         except Exception as e:  # noqa: BLE001
+            log.exception("Export failed unexpectedly")
             self.failed.emit(f"Unexpected error: {e}")
 
 
@@ -303,10 +309,13 @@ class EditorView(QWidget):
         try:
             self.info = probe(path)
         except Exception as e:  # noqa: BLE001
+            log.error("Can't open %s: %s", path, e)
             QMessageBox.warning(self, "Can't open this clip", str(e))
             self.backRequested.emit()
             return
         self.details.setText(f"{self.info.width}×{self.info.height}  ·  {self.info.fps:.0f} fps")
+        log.info("Opened %s (%dx%d, %.2f fps, %.1fs, %d audio)", path, self.info.width,
+                 self.info.height, self.info.fps, self.info.duration, self.info.audio_streams)
         self.edit = EditList(self.info.duration)
         self.cuts, self._undo, self._redo = [], [], []
         self._playhead = 0.0
@@ -317,6 +326,7 @@ class EditorView(QWidget):
                 self.player = MpvPlayer(self.video)
                 self.video_msg.hide()
             except PlayerUnavailable as e:
+                log.error("Video player unavailable: %s", e)
                 self.video_msg.setText(str(e))
             self._apply_audio()
         if self.player:

@@ -23,8 +23,10 @@ class TitleBar(QWidget):
         lay.addWidget(name)
         lay.addStretch()
 
+        self.log_btn = self._btn("log", "winbtn", window.show_log)
+        self.log_btn.setToolTip("Show the log")
         self._max = self._btn("maximize", "winbtn", window.toggle_maximized)
-        for b in (self._btn("minimize", "winbtn", window.showMinimized), self._max,
+        for b in (self.log_btn, self._btn("minimize", "winbtn", window.showMinimized), self._max,
                   self._btn("close", "closebtn", window.close)):
             lay.addWidget(b)
 

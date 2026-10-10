@@ -10,6 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from tests.test_engine import make_clip, check
+from trimmy import log as trimmy_log
 from trimmy.settings import Settings
 from trimmy.ui.mainwindow import MainWindow
 from trimmy.ui.theme import stylesheet
@@ -116,6 +117,26 @@ def main():
         w.grab().save(str(shots / "editor_volume.png"))
         ed.player = None
 
+        # log button in the title bar
+        trimmy_log.setup(); trimmy_log.log.info("hello from the test")
+        w.titlebar.log_btn.click(); wait(200)
+        lv = w._log_view
+        check("log button opens the log window", lv is not None and lv.isVisible())
+        check("log window shows the log file", "hello from the test" in lv.text.toPlainText())
+        trimmy_log.log.info("a later line"); wait(1300)
+        check("log window follows new lines", "a later line" in lv.text.toPlainText())
+        try:
+            raise RuntimeError("boom in a handler")
+        except RuntimeError:
+            stderr, sys.stderr = sys.stderr, None      # as under Trimmy.pyw
+            sys.excepthook(*sys.exc_info())
+            sys.stderr = stderr
+        check("uncaught errors land in the log", "Uncaught error" in trimmy_log.read_log()
+              and "boom in a handler" in trimmy_log.read_log())
+        wait(1300); lv.grab().save(str(shots / "log.png"))
+        w.grab().save(str(shots / "titlebar_log.png"))
+        lv.close()
+
         # save as copy
         got = []
         w.editor.saved.connect(got.append)
@@ -132,6 +153,9 @@ def main():
         if out.exists():
             check("copy length ~35s", abs(probe(str(out)).duration - 35) < 0.8)
         check("returned to picker", w.stack.currentWidget() is w.picker)
+        logged = trimmy_log.read_log()
+        check("the save is logged with its ffmpeg command",
+              "Export (x264, copy):" in logged and "Saved " in logged and "2108.26_trimmed.mp4" in logged)
         w.picker.show_toast("Saved 2108.26_trimmed.mp4")
         wait(2500); w.grab().save(str(shots / "picker_after.png"))
         # remembered window size
@@ -144,6 +168,9 @@ def main():
         check("off-screen position is rejected", not w2._title_visible_at(99999, 99999, 800))
         check("on-screen position is accepted", w2._title_visible_at(10, 10, 800))
         w2.close()
+        for h in list(trimmy_log.log.handlers):      # release trimmy.log before cleanup
+            h.close(); trimmy_log.log.removeHandler(h)
+        sys.excepthook = sys.__excepthook__
     print(f"Screenshots: {shots}")
     sys.exit(1 if check.failed else 0)
 

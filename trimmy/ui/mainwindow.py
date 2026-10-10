@@ -4,6 +4,7 @@ from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from ..settings import Settings
 from .editor import EditorView
+from .logview import LogView
 from .picker import PickerView
 from .theme import BG
 from .titlebar import TitleBar
@@ -25,6 +26,7 @@ class MainWindow(QWidget):
         self._outer = QVBoxLayout(self)
         self._outer.setContentsMargins(GRIP, GRIP, GRIP, GRIP)
         self._outer.setSpacing(0)
+        self._log_view: LogView | None = None
         self.titlebar = TitleBar(self, settings.accent_color)
         self.stack = QStackedWidget()
         self.picker = PickerView(settings)
@@ -76,6 +78,13 @@ class MainWindow(QWidget):
     def _after_save(self, message: str):
         self._show_picker()
         self.picker.show_toast(message)
+
+    def show_log(self):
+        if self._log_view is None:
+            self._log_view = LogView(self)
+        self._log_view.show()
+        self._log_view.raise_()
+        self._log_view.activateWindow()
 
     def closeEvent(self, e):
         self.editor.shutdown()

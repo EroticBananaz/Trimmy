@@ -17,10 +17,16 @@ def _prepare_dll_search():
 def main():
     _prepare_dll_search()
     from PySide6.QtWidgets import QApplication
+    from .log import log, setup as setup_log
     from .settings import Settings
+    from .tools import find_ffmpeg, find_ffprobe
     from .ui.mainwindow import MainWindow
     from .ui.theme import stylesheet
 
+    setup_log()
+    log.info("Trimmy started (Python %s)", sys.version.split()[0])
+    log.info("ffmpeg: %s   ffprobe: %s", find_ffmpeg() or "not found",
+             find_ffprobe() or "not found")
     settings = Settings.load()
     if not settings.last_folder:
         videos = Path.home() / "Videos"
@@ -35,4 +41,6 @@ def main():
         app.setWindowIcon(QIcon(str(icon)))
     win = MainWindow(settings)
     win.show_with_saved_state()
-    sys.exit(app.exec())
+    code = app.exec()
+    log.info("Trimmy closed")
+    sys.exit(code)

@@ -50,6 +50,11 @@ QSlider::sub-page:horizontal { background: @ACCENT@; border-radius: 2px; }
 QSlider::handle:horizontal { background: @TEXT@; width: 12px; height: 12px; margin: -4px 0; border-radius: 6px; }
 QSlider::handle:horizontal:hover { background: @ACCENT@; }
 
+QPlainTextEdit#log { background: @PANEL@; border: 1px solid @BORDER@; border-radius: 12px;
+                     padding: 8px; font-family: Consolas, monospace; font-size: 9pt;
+                     selection-background-color: rgba(@ACCENT_RGB@, 0.35); }
+QDialog { background: @BG@; }
+
 QScrollArea { border: none; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: #34343a; border-radius: 4px; min-height: 30px; }

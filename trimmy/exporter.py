@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
+from .log import log
 from .models import EditList
 from .probe import MediaInfo
 from .settings import Settings
@@ -160,6 +161,8 @@ class Exporter:
             dst = unique_copy_path(src)
 
         cmd = build_command(ffmpeg, src, dst, edit, info, settings, encoder)
+        log.info("Export (%s, %s): %s", encoder, "overwrite" if overwrite else "copy",
+                 subprocess.list2cmdline(cmd))
         total = max(edit.kept_duration, 0.001)
         stderr_lines: list[str] = []
 
