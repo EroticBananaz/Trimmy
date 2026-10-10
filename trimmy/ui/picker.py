@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import os
 import subprocess
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
@@ -19,6 +20,25 @@ from ..util import fmt_size, fmt_time, fmt_when
 from . import icons, theme
 
 THUMB_W, THUMB_H = 128, 72
+THUMB_KEEP_DAYS = 30
+
+
+def thumbs_dir() -> Path:
+    return settings_path().parent / "thumbs"
+
+
+def prune_thumbs(keep_days: float = THUMB_KEEP_DAYS) -> None:
+    """Delete cached thumbnails that no list has shown for keep_days."""
+    cutoff = time.time() - keep_days * 86400
+    try:
+        old = [f for f in thumbs_dir().glob("*.jpg") if f.stat().st_mtime < cutoff]
+    except OSError:
+        return
+    for f in old:
+        try:
+            f.unlink()
+        except OSError:
+            pass
 
 
 def _rounded(px: QPixmap, radius: int = 8) -> QPixmap:
@@ -51,11 +71,13 @@ class _ThumbJob(QRunnable):
             info = probe(self.path)
             st = os.stat(self.path)
             key = hashlib.sha1(f"{self.path}|{st.st_mtime_ns}|{st.st_size}".encode()).hexdigest()[:20]
-            cache = settings_path().parent / "thumbs"
+            cache = thumbs_dir()
             cache.mkdir(parents=True, exist_ok=True)
             jpg = cache / f"{key}.jpg"
             ffmpeg = find_ffmpeg()
-            if not jpg.exists() and ffmpeg:
+            if jpg.exists():
+                os.utime(jpg)             # mark as still in use, see prune_thumbs
+            elif ffmpeg:
                 at = min(info.duration * 0.25, 5.0)
                 subprocess.run(
                     [ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{at:.2f}",
@@ -194,6 +216,7 @@ class PickerView(QWidget):
         self.empty.setObjectName("muted")
         self.empty.setAlignment(Qt.AlignCenter)
         self.list_lay.insertWidget(0, self.empty)
+        prune_thumbs()
         self.refresh()
 
     # ---- actions -------------------------------------------------------

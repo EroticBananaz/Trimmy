@@ -13,6 +13,7 @@ from tests.test_engine import make_clip, check
 from trimmy import log as trimmy_log
 from trimmy.settings import Settings
 from trimmy.ui.mainwindow import MainWindow
+from trimmy.ui.picker import prune_thumbs, thumbs_dir
 from trimmy.ui.theme import stylesheet
 from trimmy.probe import probe
 
@@ -36,6 +37,22 @@ def main():
         w.grab().save(str(shots / "picker.png"))
         check("picker lists 3 clips", len(w.picker._rows) == 3)
         check("picker newest first", list(w.picker._rows)[0].endswith("2108.26.mp4"))
+
+        # thumbnail cache: thumbnails still in use are kept, old unused ones go
+        month_ago = time.time() - 40 * 86400
+        thumbs = sorted(thumbs_dir().glob("*.jpg"))
+        check("thumbnails are cached", len(thumbs) == 3)
+        for f in thumbs:
+            os.utime(f, (month_ago, month_ago))
+        w.picker.refresh(); wait(1500)
+        unused = thumbs_dir() / "unused.jpg"; unused.write_bytes(b"old thumbnail")
+        os.utime(unused, (month_ago, month_ago))
+        (thumbs_dir() / "notes.txt").write_text("not a thumbnail")
+        os.utime(thumbs_dir() / "notes.txt", (month_ago, month_ago))
+        prune_thumbs()
+        check("old unused thumbnail is deleted, ones in use are kept",
+              sorted(p.name for p in thumbs_dir().iterdir())
+              == sorted([f.name for f in thumbs] + ["notes.txt"]))
 
         w.picker.clipChosen.emit(clips[0]); wait(300)
         ed = w.editor
