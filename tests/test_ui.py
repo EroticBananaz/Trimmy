@@ -120,7 +120,9 @@ def main():
         got = []
         w.editor.saved.connect(got.append)
         w.editor.overwrite.setChecked(False)
-        ed.save(); 
+        ed.save();
+        at = ed._playhead; ed.nudge(1.0)
+        check("nudge is ignored while saving", ed._exporting and ed._playhead == at)
         for _ in range(100):
             wait(100)
             if got: break

@@ -457,6 +457,8 @@ class EditorView(QWidget):
             self._seek(min(max(self._playhead + (0.05 if forward else -0.05), 0), self.edit.duration), True)
 
     def nudge(self, seconds: float):
+        if self._exporting:
+            return
         self._seek(min(max(self._playhead + seconds, 0), self.edit.duration), True)
 
     def _seek(self, t: float, exact: bool):
