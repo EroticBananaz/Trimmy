@@ -105,6 +105,20 @@ def main():
         QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(45), 40))
         check("cut then restore keeps the end trim", abs(ed.edit.kept[-1].end - 50) < 0.6)
         ed._restore(state)
+        # drag a handle past the middle cut and back, in one drag: the cut survives
+        want, n = ed.edit.kept, len(ed._undo)
+        for grab, far in ((x(5) - 5, x(35) - 5), (x(50) + 5, x(25) + 5)):
+            QTest.mousePress(tl, Qt.LeftButton, Qt.NoModifier, QPoint(grab, 40))
+            QTest.mouseMove(tl, QPoint(far, 40))
+            passed = len(ed.edit.kept) == 1
+            QTest.mouseMove(tl, QPoint(grab, 40))
+            QTest.mouseRelease(tl, Qt.LeftButton, Qt.NoModifier, QPoint(grab, 40))
+            got = ed.edit.kept
+            check("dragging a handle past a middle cut and back keeps the cut",
+                  passed and len(got) == 2 and all(abs(g.start - k.start) < 0.2 and
+                  abs(g.end - k.end) < 0.2 for g, k in zip(got, want)))
+        check("each of those drags is one undo step", len(ed._undo) == n + 2)
+        ed._restore(state)
         ed._seek(12.5, True); wait(100)
         w.grab().save(str(shots / "editor.png"))
 

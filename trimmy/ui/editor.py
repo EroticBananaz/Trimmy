@@ -104,6 +104,7 @@ class EditorView(QWidget):
         self.info: MediaInfo | None = None
         self.edit = EditList(1.0)
         self.cuts: list[float] = []
+        self._drag_base = None
         self._undo: list = []
         self._redo: list = []
         self._playhead = 0.0
@@ -151,10 +152,10 @@ class EditorView(QWidget):
         # timeline
         self.timeline = Timeline(accent)
         self.timeline.seekRequested.connect(self._on_seek)
-        self.timeline.trimInRequested.connect(lambda t: self._apply(self.edit.set_in, t))
-        self.timeline.trimOutRequested.connect(lambda t: self._apply(self.edit.set_out, t))
+        self.timeline.trimInRequested.connect(lambda t: self._drag_trim(self.edit.set_in, t))
+        self.timeline.trimOutRequested.connect(lambda t: self._drag_trim(self.edit.set_out, t))
         self.timeline.sectionToggleRequested.connect(self.toggle_at)
-        self.timeline.dragStarted.connect(self._push_undo)
+        self.timeline.dragStarted.connect(self._drag_started)
         root.addWidget(self.timeline)
 
         # transport
@@ -394,6 +395,18 @@ class EditorView(QWidget):
 
     def _apply(self, fn, t):
         if not self._exporting:
+            fn(t)
+            self._refresh()
+
+    def _drag_started(self):
+        self._push_undo()
+        self._drag_base = self.edit.snapshot()
+
+    def _drag_trim(self, fn, t):
+        # Each step starts again from the edit as it was when the drag began, so
+        # passing over a middle cut and coming back doesn't erase the cut.
+        if not self._exporting:
+            self.edit.load(self._drag_base)
             fn(t)
             self._refresh()
 
