@@ -1,10 +1,11 @@
 """Engine tests: build a small synthetic clip and export it several ways.
 Run from the project folder:  python -m tests.test_engine
 Uses the x264 encoder so it works on any machine (including without a GPU)."""
-import os, subprocess, sys, tempfile
+import os, subprocess, sys, tempfile, time
 from pathlib import Path
 
-from trimmy.exporter import Exporter, build_command, unique_copy_path
+from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_command,
+                             unique_copy_path)
 from trimmy.models import EditList, Range
 from trimmy.probe import probe
 from trimmy.settings import Settings
@@ -98,6 +99,18 @@ def main():
         except Exception:
             check("empty selection is rejected", True)
         check("original intact after failure", abs(probe(src).duration - 4) < 0.3)
+
+        # --- cancel before ffmpeg has started
+        before = set(os.listdir(d))
+        ex = Exporter(); ex.cancel()
+        started = time.perf_counter()
+        try:
+            ex.run(src, e, info, s, overwrite=False)
+            check("early cancel stops the export", False)
+        except ExportCancelled:
+            check("early cancel stops the export", ex._proc is None
+                  and time.perf_counter() - started < 0.5)
+        check("early cancel writes nothing", set(os.listdir(d)) == before)
 
         # --- names outside the Windows default codepage (curly quotes)
         odd = os.path.join(d, "clip “final”.mp4")

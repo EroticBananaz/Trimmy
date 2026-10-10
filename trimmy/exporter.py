@@ -146,6 +146,8 @@ class Exporter:
         if not ffmpeg:
             raise ExportError("ffmpeg was not found on PATH.")
         encoder = choose_encoder(settings, ffmpeg)
+        if self._cancel.is_set():       # cancelled while the encoder was being checked
+            raise ExportCancelled()
 
         srcp = Path(src)
         overwrite = overwrite and can_overwrite(src)
@@ -162,6 +164,8 @@ class Exporter:
             self._proc = subprocess.Popen(
                 cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+            if self._cancel.is_set():   # cancel() ran just before ffmpeg existed
+                self._proc.terminate()
             # Drain stderr on a thread so ffmpeg never blocks on a full pipe.
             t = threading.Thread(
                 target=lambda: stderr_lines.extend(self._proc.stderr), daemon=True)
