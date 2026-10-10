@@ -19,7 +19,7 @@ If you ever move this folder, run it again.
 4. Tick "Overwrite?" to replace the original, or leave it off to save `name_trimmed.mp4`
    next to it. Click Save.
 
-Keys: Space play/pause, Left/Right one frame, Shift+Left/Right one second,
+Keys: Space play/pause, Left/Right 0.05 seconds, Shift+Left/Right one second,
 I / O set start / end, S split, Del cut section, Ctrl+Z / Ctrl+Y undo / redo,
 M mute, Up / Down volume, Esc back.
 
