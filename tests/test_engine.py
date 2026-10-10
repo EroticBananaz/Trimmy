@@ -4,7 +4,7 @@ Uses the x264 encoder so it works on any machine (including without a GPU)."""
 import os, subprocess, sys, tempfile
 from pathlib import Path
 
-from trimmy.exporter import Exporter, unique_copy_path
+from trimmy.exporter import Exporter, build_command, unique_copy_path
 from trimmy.models import EditList, Range
 from trimmy.probe import probe
 from trimmy.settings import Settings
@@ -76,6 +76,11 @@ def main():
         out3 = probe(res3.output_path)
         check("middle cut length ~6s", abs(out3.duration - 6) < 0.4)
         check("middle cut keeps 2 audio tracks", out3.audio_streams == 2)
+        cmd = build_command("ffmpeg", src, "out.mp4", e, info, s, "x264")
+        seeks = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-ss"]
+        check("middle cut seeks to each piece instead of decoding from 0",
+              seeks == ["1.000", "6.000"] and cmd.count("-i") == 2
+              and "trim=" not in " ".join(cmd))
 
         # --- overwrite
         e = EditList(info.duration); e.keep_only(0, 4)

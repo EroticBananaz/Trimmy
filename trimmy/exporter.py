@@ -5,7 +5,8 @@
 - .webm clips are saved as .mp4 (WebM can't hold H.264), always as a copy,
   with the audio re-encoded.
 - Several kept ranges (middle cuts) -> pieces are joined in one ffmpeg pass,
-  and audio is re-encoded at a high bitrate so the joins are clean.
+  each read with its own seek, and audio is re-encoded at a high bitrate so
+  the joins are clean.
 - All audio tracks are preserved.
 - Overwrite: writes a temp file first and replaces the original only on success.
 """
@@ -103,19 +104,16 @@ def build_command(ffmpeg: str, src: str, dst: str, edit: EditList,
             # play reliably from an .mp4, so re-encode it.
             cmd += video + ["-c:a", "aac", "-b:a", "256k"]
     else:
-        parts, labels = [], []
+        # The file is opened once per kept piece, each seeking straight to its
+        # start, so nothing before or between the pieces is decoded.
+        labels = []
         for i, r in enumerate(ranges):
-            parts.append(f"[0:v:0]trim=start={r.start:.3f}:end={r.end:.3f},"
-                         f"setpts=PTS-STARTPTS[v{i}]")
-            labels.append(f"[v{i}]")
-            for j in range(info.audio_streams):
-                parts.append(f"[0:a:{j}]atrim=start={r.start:.3f}:end={r.end:.3f},"
-                             f"asetpts=PTS-STARTPTS[a{i}_{j}]")
-                labels.append(f"[a{i}_{j}]")
+            cmd += ["-ss", f"{r.start:.3f}", "-t", f"{r.length:.3f}", "-i", src]
+            labels.append(f"[{i}:v:0]")
+            labels += [f"[{i}:a:{j}]" for j in range(info.audio_streams)]
         outs = "[outv]" + "".join(f"[outa{j}]" for j in range(info.audio_streams))
-        parts.append("".join(labels) +
-                     f"concat=n={len(ranges)}:v=1:a={info.audio_streams}{outs}")
-        cmd += ["-i", src, "-filter_complex", ";".join(parts), "-map", "[outv]"]
+        graph = "".join(labels) + f"concat=n={len(ranges)}:v=1:a={info.audio_streams}{outs}"
+        cmd += ["-filter_complex", graph, "-map", "[outv]"]
         for j in range(info.audio_streams):
             cmd += ["-map", f"[outa{j}]"]
         cmd += video
