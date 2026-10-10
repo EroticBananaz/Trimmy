@@ -9,7 +9,7 @@ from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QS
 from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QMessageBox,
                                QProgressBar, QPushButton, QSlider, QStyle, QVBoxLayout, QWidget)
 
-from ..exporter import ExportCancelled, ExportError, Exporter
+from ..exporter import ExportCancelled, ExportError, Exporter, can_overwrite
 from ..models import EditList
 from ..player import MpvPlayer, PlayerUnavailable
 from ..probe import MediaInfo, probe
@@ -210,8 +210,6 @@ class EditorView(QWidget):
         self.status.hide()
         self.overwrite = CheckBox("Overwrite?", accent)
         self.overwrite.setChecked(settings.overwrite)
-        self.overwrite.setToolTip("Unchecked: saves a copy next to the original.\n"
-                                  "Checked: replaces the original file.")
         self.save_btn = QPushButton("  Save")
         self.save_btn.setObjectName("primary")
         self.save_btn.setIcon(icons.icon("save", "#07140c", 18))
@@ -301,6 +299,7 @@ class EditorView(QWidget):
         self.path = path
         self.title.setText(Path(path).name)
         self.status.hide()
+        self._sync_overwrite()
         try:
             self.info = probe(path)
         except Exception as e:  # noqa: BLE001
@@ -324,6 +323,18 @@ class EditorView(QWidget):
             self.player.load(path)
         self._timer.start()
         self.setFocus()
+
+    def _sync_overwrite(self):
+        """.webm clips are saved as .mp4, so they can't replace the original."""
+        allowed = can_overwrite(self.path)
+        self.overwrite.setChecked(allowed and self.settings.overwrite)
+        self.overwrite.setEnabled(allowed and not self._exporting)
+        if allowed:
+            self.overwrite.setToolTip("Unchecked: saves a copy next to the original.\n"
+                                      "Checked: replaces the original file.")
+        else:
+            self.overwrite.setToolTip(".webm clips are saved as an .mp4 copy;\n"
+                                      "the original is kept.")
 
     def go_back(self):
         if self._exporting:
@@ -497,8 +508,9 @@ class EditorView(QWidget):
             self._flash("Nothing trimmed yet")
             return
         overwrite = self.overwrite.isChecked()
-        self.settings.overwrite = overwrite
-        self.settings.save()
+        if can_overwrite(self.path):     # a .webm clip mustn't reset the preference
+            self.settings.overwrite = overwrite
+            self.settings.save()
         if self.player:
             self.player.set_playing(False)
             if overwrite:
@@ -525,7 +537,7 @@ class EditorView(QWidget):
         self.cancel_btn.setVisible(on)
         self.cancel_btn.setEnabled(True)
         self.save_btn.setVisible(not on)
-        self.overwrite.setEnabled(not on)
+        self.overwrite.setEnabled(not on and can_overwrite(self.path))
         self.timeline.setEnabled(not on)
         if on:
             self.progress.setValue(0)

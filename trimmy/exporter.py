@@ -2,6 +2,8 @@
 
 - Video is re-encoded (NVENC on the GPU when available, else x264).
 - Single kept range -> audio is copied untouched.
+- .webm clips are saved as .mp4 (WebM can't hold H.264), always as a copy,
+  with the audio re-encoded.
 - Several kept ranges (middle cuts) -> pieces are joined in one ffmpeg pass,
   and audio is re-encoded at a high bitrate so the joins are clean.
 - All audio tracks are preserved.
@@ -45,12 +47,25 @@ def choose_encoder(settings: Settings, ffmpeg: str) -> str:
     return "nvenc" if nvenc_works(ffmpeg) else "x264"
 
 
+def output_suffix(src: str) -> str:
+    """Extension the export is written with. WebM can't hold H.264, so those
+    clips are saved as .mp4; everything else keeps its own container."""
+    suffix = Path(src).suffix
+    return ".mp4" if suffix.lower() == ".webm" else suffix
+
+
+def can_overwrite(src: str) -> bool:
+    """False when the export has a different extension than the original."""
+    return output_suffix(src) == Path(src).suffix
+
+
 def unique_copy_path(src: str) -> str:
     p = Path(src)
-    candidate = p.with_name(f"{p.stem}_trimmed{p.suffix}")
+    suffix = output_suffix(src)
+    candidate = p.with_name(f"{p.stem}_trimmed{suffix}")
     n = 2
     while candidate.exists():
-        candidate = p.with_name(f"{p.stem}_trimmed ({n}){p.suffix}")
+        candidate = p.with_name(f"{p.stem}_trimmed ({n}){suffix}")
         n += 1
     return str(candidate)
 
@@ -81,7 +96,12 @@ def build_command(ffmpeg: str, src: str, dst: str, edit: EditList,
         # -ss before -i is frame-accurate when re-encoding.
         cmd += ["-ss", f"{r.start:.3f}", "-t", f"{r.length:.3f}", "-i", src,
                 "-map", "0:v:0", "-map", "0:a?"]
-        cmd += video + ["-c:a", "copy"]
+        if can_overwrite(src):
+            cmd += video + ["-c:a", "copy"]
+        else:
+            # Container changed (.webm -> .mp4): its Opus/Vorbis audio doesn't
+            # play reliably from an .mp4, so re-encode it.
+            cmd += video + ["-c:a", "aac", "-b:a", "256k"]
     else:
         parts, labels = [], []
         for i, r in enumerate(ranges):
@@ -130,6 +150,7 @@ class Exporter:
         encoder = choose_encoder(settings, ffmpeg)
 
         srcp = Path(src)
+        overwrite = overwrite and can_overwrite(src)
         if overwrite:
             dst = str(srcp.with_name(f"{srcp.stem}.trimmy-tmp{srcp.suffix}"))
         else:

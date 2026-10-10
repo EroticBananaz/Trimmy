@@ -16,7 +16,11 @@ def make_clip(path: str, seconds=10, audio_tracks=2):
     for i in range(audio_tracks):
         cmd += ["-f", "lavfi", "-i", f"sine=frequency={440 * (i + 1)}:duration={seconds}"]
     cmd += ["-map", "0:v"] + sum([["-map", f"{i + 1}:a"] for i in range(audio_tracks)], [])
-    cmd += ["-c:v", "libx264", "-b:v", "2M", "-c:a", "aac", path]
+    if path.lower().endswith(".webm"):
+        cmd += ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8",
+                "-b:v", "2M", "-c:a", "libopus", path]
+    else:
+        cmd += ["-c:v", "libx264", "-b:v", "2M", "-c:a", "aac", path]
     subprocess.run(cmd, check=True)
 
 
@@ -108,6 +112,28 @@ def main():
             check("odd filename: ffmpeg's error is reported", False)
         except Exception as ex:
             check("odd filename: ffmpeg's error is reported", "“clip”" in str(ex))
+
+        # --- .webm clips are saved as .mp4 copies (WebM can't hold H.264)
+        webm = os.path.join(d, "web.webm")
+        make_clip(webm)
+        winfo = probe(webm)
+        e = EditList(winfo.duration); e.keep_only(2, 7)
+        res6 = Exporter().run(webm, e, winfo, s, overwrite=False)
+        out6 = probe(res6.output_path)
+        check("webm single trim saves an .mp4 copy",
+              res6.output_path.endswith("web_trimmed.mp4") and abs(out6.duration - 5) < 0.3)
+        check("webm single trim keeps 2 audio tracks", out6.audio_streams == 2)
+        e = EditList(winfo.duration); e.keep_only(1, 9); e.remove(4, 6)
+        res7 = Exporter().run(webm, e, winfo, s, overwrite=False)
+        out7 = probe(res7.output_path)
+        check("webm middle cut saves an .mp4 copy", res7.output_path.endswith(".mp4")
+              and abs(out7.duration - 6) < 0.4 and out7.audio_streams == 2)
+        res8 = Exporter().run(webm, e, winfo, s, overwrite=True)
+        check("webm overwrite saves a copy instead", not res8.overwrote
+              and res8.output_path.endswith(".mp4") and Path(res8.output_path).exists()
+              and abs(probe(webm).duration - 10) < 0.3)
+        check("webm export leaves no temp file",
+              not any("trimmy-tmp" in n for n in os.listdir(d)))
 
     sys.exit(1 if check.failed else 0)
 
