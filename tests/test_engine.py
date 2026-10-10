@@ -100,6 +100,23 @@ def main():
             check("empty selection is rejected", True)
         check("original intact after failure", abs(probe(src).duration - 4) < 0.3)
 
+        # --- overwrite while another program holds the original: keep the encode as a copy
+        held = os.path.join(d, "held.mp4")
+        make_clip(held)
+        e = EditList(info.duration); e.keep_only(2, 7)
+        with open(held, "rb"):
+            try:
+                Exporter().run(held, e, info, s, overwrite=True)
+                check("blocked overwrite is reported", False)
+            except ExportError as ex:
+                check("blocked overwrite is reported", "held_trimmed.mp4" in str(ex))
+        kept = os.path.join(d, "held_trimmed.mp4")
+        check("blocked overwrite keeps the encode as a copy",
+              Path(kept).exists() and abs(probe(kept).duration - 5) < 0.3)
+        check("blocked overwrite leaves the original and no temp file",
+              abs(probe(held).duration - 10) < 0.3
+              and not any("trimmy-tmp" in n for n in os.listdir(d)))
+
         # --- cancel before ffmpeg has started
         before = set(os.listdir(d))
         ex = Exporter(); ex.cancel()

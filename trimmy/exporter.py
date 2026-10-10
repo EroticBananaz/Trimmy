@@ -197,10 +197,19 @@ class Exporter:
             try:
                 os.replace(dst, src)
             except OSError as e:
-                _silent_remove(dst)
+                # Don't throw the finished encode away: keep it as a copy.
+                copy = unique_copy_path(src)
+                try:
+                    os.replace(dst, copy)
+                except OSError:
+                    _silent_remove(dst)
+                    raise ExportError(
+                        f"Export succeeded but the original couldn't be replaced "
+                        f"(is it open in another program?): {e}")
                 raise ExportError(
-                    f"Export succeeded but the original couldn't be replaced "
-                    f"(is it open in another program?): {e}")
+                    f"The original couldn't be replaced (is it open in another "
+                    f"program?), so the trim was saved as a copy instead:\n"
+                    f"{Path(copy).name}")
             return ExportResult(src, True)
         return ExportResult(dst, False)
 
