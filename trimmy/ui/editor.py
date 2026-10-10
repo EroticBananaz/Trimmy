@@ -352,7 +352,9 @@ class EditorView(QWidget):
         if self._exporter:
             self._exporter.cancel()
         if self._thread:
-            self._thread.wait(3000)
+            # No time limit: quitting with the thread alive would crash, and a
+            # cancelled export ends as soon as ffmpeg (or the encoder check) does.
+            self._thread.wait()
         if self.player:
             self.player.shutdown()
 
