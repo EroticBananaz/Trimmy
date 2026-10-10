@@ -5,7 +5,7 @@ import os, subprocess, sys, tempfile, time
 from pathlib import Path
 
 from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_command,
-                             unique_copy_path)
+                             remove_stale_temp_files, unique_copy_path)
 from trimmy.models import EditList, Range
 from trimmy.probe import probe
 from trimmy.settings import Settings
@@ -116,6 +116,19 @@ def main():
         check("blocked overwrite leaves the original and no temp file",
               abs(probe(held).duration - 10) < 0.3
               and not any("trimmy-tmp" in n for n in os.listdir(d)))
+
+        # --- temp files left by a crashed export are cleaned up
+        stale = os.path.join(d, "gone.trimmy-tmp.mp4")
+        busy = os.path.join(d, "busy.trimmy-tmp.mp4")
+        Path(stale).write_bytes(b"half an encode"); Path(busy).write_bytes(b"in progress")
+        names = set(os.listdir(d))
+        with open(busy, "rb"):
+            remove_stale_temp_files(d)
+            check("leftover temp file is removed, one in use is left alone",
+                  set(os.listdir(d)) == names - {"gone.trimmy-tmp.mp4"})
+        remove_stale_temp_files(d)
+        check("cleanup touches nothing but temp files",
+              set(os.listdir(d)) == names - {"gone.trimmy-tmp.mp4", "busy.trimmy-tmp.mp4"})
 
         # --- cancel before ffmpeg has started
         before = set(os.listdir(d))

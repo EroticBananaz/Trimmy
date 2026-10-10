@@ -11,6 +11,7 @@ from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
+from ..exporter import is_temp_file, remove_stale_temp_files
 from ..probe import MediaInfo, probe
 from ..settings import Settings, settings_path
 from ..tools import NO_WINDOW, find_ffmpeg
@@ -227,9 +228,10 @@ class PickerView(QWidget):
             self._show_empty("That folder doesn't exist.")
             return
         exts = tuple(self.settings.video_extensions)
+        remove_stale_temp_files(folder)
         files = []
         for f in folder.iterdir():
-            if f.is_file() and f.suffix.lower() in exts and ".trimmy-tmp" not in f.name:
+            if f.is_file() and f.suffix.lower() in exts and not is_temp_file(f):
                 try:
                     files.append((f.stat().st_mtime, f))
                 except OSError:

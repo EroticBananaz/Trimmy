@@ -39,6 +39,9 @@ class ExportResult:
     overwrote: bool
 
 
+TEMP_MARK = ".trimmy-tmp"       # clip.mp4 is encoded to clip.trimmy-tmp.mp4 first
+
+
 # ---------------------------------------------------------------- helpers
 def choose_encoder(settings: Settings, ffmpeg: str) -> str:
     if settings.encoder == "nvenc":
@@ -152,7 +155,7 @@ class Exporter:
         srcp = Path(src)
         overwrite = overwrite and can_overwrite(src)
         if overwrite:
-            dst = str(srcp.with_name(f"{srcp.stem}.trimmy-tmp{srcp.suffix}"))
+            dst = str(srcp.with_name(f"{srcp.stem}{TEMP_MARK}{srcp.suffix}"))
         else:
             dst = unique_copy_path(src)
 
@@ -212,6 +215,21 @@ class Exporter:
                     f"{Path(copy).name}")
             return ExportResult(src, True)
         return ExportResult(dst, False)
+
+
+def is_temp_file(path: str | Path) -> bool:
+    return Path(path).stem.endswith(TEMP_MARK)
+
+
+def remove_stale_temp_files(folder: str | Path) -> None:
+    """Delete temp files a crashed or killed export left behind. One that is
+    still being written is locked by ffmpeg, so the delete fails harmlessly."""
+    try:
+        leftovers = [f for f in Path(folder).iterdir() if f.is_file() and is_temp_file(f)]
+    except OSError:
+        return
+    for f in leftovers:
+        _silent_remove(str(f))
 
 
 def _silent_remove(path: str) -> None:
