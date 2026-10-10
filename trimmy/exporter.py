@@ -23,7 +23,7 @@ from .log import log
 from .models import EditList
 from .probe import MediaInfo
 from .settings import Settings
-from .tools import NO_WINDOW, find_ffmpeg, nvenc_works
+from .tools import NO_WINDOW, find_ffmpeg, forget_nvenc, nvenc_works
 
 
 class ExportError(Exception):
@@ -190,6 +190,8 @@ class Exporter:
             if self._cancel.is_set():
                 raise ExportCancelled()
             if self._proc.returncode != 0:
+                if encoder == "nvenc":
+                    forget_nvenc()      # the GPU may have gone away; check again next save
                 raise ExportError("ffmpeg failed:\n" + "".join(stderr_lines[-15:]))
             if not Path(dst).exists() or Path(dst).stat().st_size == 0:
                 raise ExportError("ffmpeg finished but produced no file.")

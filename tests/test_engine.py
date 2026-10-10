@@ -9,6 +9,7 @@ from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_comma
 from trimmy.models import EditList, Range
 from trimmy.probe import probe
 from trimmy.settings import Settings
+from trimmy import tools
 
 
 def make_clip(path: str, seconds=10, audio_tracks=2):
@@ -77,6 +78,27 @@ def settings_checks():
         for label, text in (("not an object", "[1, 2]"), ("cut short", '{"volume": 4'), ("empty", "")):
             f.write_text(text, encoding="utf-8")
             check(f"settings file that is {label} gives defaults", Settings.load(f) == Settings())
+
+
+def nvenc_checks():
+    """The NVENC test encode: a pass is remembered, a fail is tried again."""
+    runs, result = [], [0]
+    class Done:
+        def __init__(self, code): self.returncode = code
+    real_run = tools.subprocess.run
+    tools.subprocess.run = lambda cmd, **kw: (runs.append(cmd), Done(result[0]))[1]
+    try:
+        tools.forget_nvenc()
+        ok = tools.nvenc_works("ffmpeg") and tools.nvenc_works("ffmpeg")
+        check("a working NVENC check runs once per session", ok and len(runs) == 1)
+        tools.forget_nvenc(); tools.nvenc_works("ffmpeg")
+        check("NVENC is checked again after a failed encode", len(runs) == 2)
+        tools.forget_nvenc(); result[0] = 1; runs.clear()
+        bad = tools.nvenc_works("ffmpeg") or tools.nvenc_works("ffmpeg")
+        check("a failing NVENC check is tried again each time", not bad and len(runs) == 2)
+    finally:
+        tools.subprocess.run = real_run
+        tools.forget_nvenc()
 
 
 def main():
@@ -231,6 +253,7 @@ def main():
               not any("trimmy-tmp" in n for n in os.listdir(d)))
 
     settings_checks()
+    nvenc_checks()
     sys.exit(1 if check.failed else 0)
 
 
