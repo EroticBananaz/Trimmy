@@ -71,6 +71,10 @@ class MainWindow(QWidget):
         s.save()
 
     # ---- navigation ----------------------------------------------------
+    def open_file(self, path: str):
+        """Go straight to the editor with a file that isn't from the clip list."""
+        self._open_clip(path)
+
     def _open_clip(self, path: str):
         self.stack.setCurrentWidget(self.editor)
         self.editor.open(path, self.picker.info_for(path))

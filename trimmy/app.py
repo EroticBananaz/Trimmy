@@ -14,8 +14,17 @@ def _prepare_dll_search():
             pass
 
 
+def _clip_from_args(args: list[str]) -> str | None:
+    """The file Trimmy was asked to open (Explorer's "Edit with Trimmy"), if any."""
+    for arg in args:
+        if Path(arg).is_file():
+            return str(Path(arg).resolve())
+    return None
+
+
 def main():
     _prepare_dll_search()
+    from PySide6.QtCore import QTimer
     from PySide6.QtWidgets import QApplication
     from .log import log, setup as setup_log
     from .settings import Settings
@@ -41,6 +50,11 @@ def main():
         app.setWindowIcon(QIcon(str(icon)))
     win = MainWindow(settings)
     win.show_with_saved_state()
+    clip = _clip_from_args(sys.argv[1:])
+    if clip:
+        QTimer.singleShot(0, lambda: win.open_file(clip))    # once the window is up
+    elif sys.argv[1:]:
+        log.warning("Not a file, showing the clip list instead: %s", sys.argv[1:])
     code = app.exec()
     log.info("Trimmy closed")
     sys.exit(code)

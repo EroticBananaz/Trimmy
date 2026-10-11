@@ -239,6 +239,11 @@ def main():
         check("window size restored", (w2.width(), w2.height()) == (1010, 700))
         check("off-screen position is rejected", not w2._title_visible_at(99999, 99999, 800))
         check("on-screen position is accepted", w2._title_visible_at(10, 10, 800))
+        # a file passed on the command line ("Edit with Trimmy") opens in the editor
+        check("starts on the clip list", w2.stack.currentWidget() is w2.picker)
+        w2.open_file(clips[1]); wait(300)
+        check("a given file opens straight in the editor", w2.stack.currentWidget() is w2.editor
+              and w2.editor.path == clips[1] and abs(w2.editor.info.duration - 90) < 1)
         w2.close()
         for h in list(trimmy_log.log.handlers):      # release trimmy.log before cleanup
             h.close(); trimmy_log.log.removeHandler(h)

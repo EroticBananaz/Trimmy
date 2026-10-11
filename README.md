@@ -11,6 +11,11 @@ Run `Create Shortcut.bat` once. It puts a Trimmy shortcut (green scissors icon) 
 Desktop and in the Start menu. Right-click it to pin to the taskbar or Start.
 If you ever move this folder, run it again.
 
+## Right-click "Edit with Trimmy"
+Run `powershell -ExecutionPolicy Bypass -File context_menu.ps1` once. Video files in
+File Explorer then get an "Edit with Trimmy" option that opens the clip straight in the
+editor. If you move this folder, run it again. To take it out, add `-Remove`.
+
 ## Using it
 1. Pick your clips folder (it remembers it). Click a clip.
 2. Drag the green end handles to trim the start and end, or press I / O at the playhead.
