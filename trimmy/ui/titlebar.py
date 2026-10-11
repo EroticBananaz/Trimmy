@@ -1,6 +1,7 @@
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
+from .. import __version__
 from . import icons, theme
 
 
@@ -19,8 +20,11 @@ class TitleBar(QWidget):
         mark.setPixmap(icons.pixmap("scissors", accent, 18))
         name = QLabel("Trimmy")
         name.setStyleSheet("font-weight: 600; padding-left: 8px;")
+        version = QLabel(f"v{__version__}")
+        version.setStyleSheet(f"color: {theme.MUTED}; font-size: 9pt; padding-left: 8px;")
         lay.addWidget(mark)
         lay.addWidget(name)
+        lay.addWidget(version)
         lay.addStretch()
 
         self.log_btn = self._btn("log", "winbtn", window.show_log)
