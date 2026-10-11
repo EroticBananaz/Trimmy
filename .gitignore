@@ -12,6 +12,7 @@ venv/
 
 # editor / OS
 .vscode/
+.vs/
 .idea/
 Thumbs.db
 desktop.ini
