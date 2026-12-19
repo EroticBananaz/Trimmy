@@ -5,6 +5,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from ..settings import Settings
+from . import winframe
 from .editor import EditorView
 from .logview import LogView
 from .picker import PickerView
@@ -67,7 +68,10 @@ class MainWindow(QWidget):
         self.showMaximized() if s.win_maximized else self.show()
 
     def _remember_geometry(self):
-        g = self.normalGeometry() if self.isMaximized() else self.geometry()
+        g = self.geometry()
+        if self.isMaximized():
+            # Qt leaves out the frame that winframe.py adds, though it takes no space
+            g = self.normalGeometry().marginsAdded(self.windowHandle().frameMargins())
         s = self.settings
         s.win_w, s.win_h, s.win_x, s.win_y = g.width(), g.height(), g.x(), g.y()
         s.win_maximized = self.isMaximized()
@@ -132,6 +136,15 @@ class MainWindow(QWidget):
             e.ignore()
 
     # ---- frameless window behaviour -----------------------------------
+    def showEvent(self, e):
+        super().showEvent(e)
+        winframe.allow_snapping(int(self.winId()))
+
+    def nativeEvent(self, kind, message):
+        if kind == b"windows_generic_MSG" and winframe.handle_native(int(message)):
+            return True, 0
+        return super().nativeEvent(kind, message)
+
     def toggle_maximized(self):
         self.showNormal() if self.isMaximized() else self.showMaximized()
 
