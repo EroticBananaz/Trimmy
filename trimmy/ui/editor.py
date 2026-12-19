@@ -248,7 +248,7 @@ class EditorView(QWidget):
         # transport
         tr = QHBoxLayout()
         tr.setSpacing(6)
-        self.step_back = self._icon_btn("step-back", "-0.05", lambda: self.step(False))
+        self.step_back = self._icon_btn("step-back", "-0.05 (A)", lambda: self.step(False))
         self.play_btn = QPushButton()
         self.play_btn.setObjectName("play")
         self.play_btn.setFixedSize(38, 38)
@@ -257,7 +257,7 @@ class EditorView(QWidget):
         self.play_btn.setFocusPolicy(Qt.NoFocus)
         self.play_btn.setToolTip("Play / pause (Space, or click the video)")
         self.play_btn.clicked.connect(self.toggle_play)
-        self.step_fwd = self._icon_btn("step-fwd", "+0.05", lambda: self.step(True))
+        self.step_fwd = self._icon_btn("step-fwd", "+0.05 (D)", lambda: self.step(True))
         self.time_lbl = QLabel("0:00.00 / 0:00")
         self.time_lbl.setStyleSheet("font-weight: 600; padding-left: 10px;")
         self.keep_lbl = QLabel("")
@@ -293,7 +293,7 @@ class EditorView(QWidget):
 
         # bottom bar
         bottom = QHBoxLayout()
-        self.hint = QLabel("Space play  ·  I / O set start / end  ·  S split  ·  Del cut section  ·  Ctrl+Z undo")
+        self.hint = QLabel("Space play  ·  A / D step  ·  Q / E set start / end  ·  S split  ·  X cut section  ·  Ctrl+Z undo")
         self.hint.setObjectName("muted")
         self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # gives way first
         self.progress = QProgressBar()
@@ -340,7 +340,12 @@ class EditorView(QWidget):
         self._timer.setInterval(33)
         self._timer.timeout.connect(self._tick)
 
-        for keys, fn in (("Space", self.toggle_play), ("Left", lambda: self.step(False)),
+        # A, D, Q, E and X are there so everything can be done with the left hand
+        for keys, fn in (("Space", self.toggle_play),
+                         ("A", lambda: self.step(False)), ("D", lambda: self.step(True)),
+                         ("Shift+A", lambda: self.nudge(-1.0)), ("Shift+D", lambda: self.nudge(1.0)),
+                         ("Q", self.mark_in), ("E", self.mark_out),
+                         ("X", lambda: self.toggle_at(self._playhead)), ("Left", lambda: self.step(False)),
                          ("Right", lambda: self.step(True)),
                          ("Shift+Left", lambda: self.nudge(-1.0)), ("Shift+Right", lambda: self.nudge(1.0)),
                          ("I", self.mark_in), ("O", self.mark_out), ("S", self.split),

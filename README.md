@@ -18,9 +18,9 @@ editor. If you move this folder, run it again. To take it out, add `-Remove`.
 
 ## Using it
 1. Pick your clips folder (it remembers it). Click a clip, or drop any video on the window.
-2. Drag the green end handles to trim the start and end, or press I / O at the playhead.
+2. Drag the green end handles to trim the start and end, or press Q / E (or I / O) at the playhead.
 3. Optional middle cut: press S to split at the playhead, then double-click a section
-   (or press Delete) to cut it out. Do it again to bring it back.
+   (or press X or Delete) to cut it out. Do it again to bring it back.
 4. Tick "Overwrite?" to replace the original, or leave it off to save `name_trimmed.mp4`
    next to it. Click Save. "Show in folder" then opens File Explorer at the saved file.
 5. To rename, type another name in the box next to "Overwrite?" before saving. Ticked, the
@@ -31,9 +31,21 @@ editor. If you move this folder, run it again. To take it out, add `-Remove`.
 
 Drag the window to the top of the screen to maximize it, or to a side for half the screen.
 
-Keys: Space (or click the video) play/pause, Left/Right 0.05 seconds, Shift+Left/Right one second,
-I / O set start / end, S split, Del cut section, Ctrl+Z / Ctrl+Y undo / redo,
-M mute, Up / Down volume, Esc back.
+Keys, all within reach of the left hand:
+
+| Key | Does | Also |
+| --- | --- | --- |
+| Space | play / pause | click the video |
+| A / D | back / forward 0.05 seconds | Left / Right |
+| Shift+A / Shift+D | back / forward one second | Shift+Left / Right |
+| Q / E | set start / end at the playhead | I / O |
+| S | split at the playhead | |
+| X | cut the section, or bring it back | Delete |
+| Ctrl+Z / Ctrl+Shift+Z | undo / redo | Ctrl+Y |
+| Ctrl+S | save | |
+| Esc | back to the list | |
+
+M mutes, Up / Down change the volume.
 
 ## Checks
     python check_setup.py            # is this PC ready?

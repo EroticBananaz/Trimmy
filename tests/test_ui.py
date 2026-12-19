@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
-from PySide6.QtGui import QDragEnterEvent, QDropEvent
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -381,16 +381,39 @@ def main():
         QApplication.setActiveWindow(w2)
         QTest.mouseClick(box, Qt.LeftButton); box.selectAll()
         before = e2._state()
-        QTest.keyClicks(box, "so it is")             # S, I, O and Space are editor shortcuts
+        QTest.keyClicks(box, "so it is xaqed")       # nearly all of these are editor shortcuts
         QTest.keyClick(box, Qt.Key_Left); QTest.keyClick(box, Qt.Key_Delete)
         check("typing a name doesn't trigger shortcuts",
-              box.text() == "so it i" and e2._state() == before and e2._playhead == 0)
+              box.text() == "so it is xaqe" and e2._state() == before and e2._playhead == 0)
         QTest.keyClick(box, Qt.Key_Escape)
         check("Esc leaves the box, not the clip", not box.hasFocus()
               and w2.stack.currentWidget() is e2)
         QTest.mouseClick(box, Qt.LeftButton)
         QTest.mouseClick(e2.timeline, Qt.LeftButton, Qt.NoModifier, QPoint(300, 40))
         check("a click elsewhere leaves the box too", not box.hasFocus())
+        # every edit can be done with the left hand, and the old keys still work
+        real_player, e2.player = e2.player, LagPlayer()
+        def press(*keys):
+            for k in keys:
+                combo = QKeySequence(k)[0]
+                QTest.keyClick(e2, combo.key(), combo.keyboardModifiers())
+        near = lambda a, b: abs(a - b) < 1e-6
+        for back, fwd, start, end, cut in (("A", "D", "Q", "E", "X"),
+                                           ("Left", "Right", "I", "O", "Delete")):
+            e2.edit.reset(); e2.cuts = []; e2._refresh(); e2._seek(10, True)
+            press(fwd, fwd, back); moved = near(e2._playhead, 10.05)
+            press(f"Shift+{fwd}", f"Shift+{fwd}", f"Shift+{back}")
+            moved = moved and near(e2._playhead, 11.05)
+            press(start); e2._seek(40, True); press(end)
+            e2._seek(20, True); press("S"); e2._seek(30, True); press("S")
+            e2._seek(25, True); press(cut)
+            kept = [(r.start, r.end) for r in e2.edit.kept]
+            press(cut)
+            check(f"keys {back} {fwd} {start} {end} {cut} edit the clip", moved
+                  and [round(t, 2) for r in kept for t in r] == [11.05, 20, 30, 40]
+                  and len(e2.edit.kept) == 1)
+        e2.player = real_player
+        e2.edit.reset(); e2.cuts = []; e2._undo.clear(); e2._redo.clear(); e2._seek(0, True)
         for bad, why in (("a/b", "can't contain"), ("nul", "doesn't allow"),
                          ("2054.11.MP4", "already exists"), ("2108.26", "Nothing trimmed"),
                          ("  ", "Nothing trimmed")):
