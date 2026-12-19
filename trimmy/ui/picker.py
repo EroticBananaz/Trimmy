@@ -5,6 +5,7 @@ import hashlib
 import os
 import subprocess
 import time
+from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
@@ -60,6 +61,11 @@ def _rounded(px: QPixmap, radius: int = 8) -> QPixmap:
     p.drawPixmap(0, 0, px)
     p.end()
     return out
+
+
+def _added_today(files: list[tuple]) -> str:
+    n = sum(date.fromtimestamp(k[1] / 1e9) == date.today() for k in files)
+    return f"{n or 'none'} added today"
 
 
 def _file_key(path: str | Path) -> tuple[str, int, int]:
@@ -298,6 +304,7 @@ class PickerView(QWidget):
                 except OSError:
                     pass
         files.sort(key=lambda k: k[1], reverse=True)
+        today = _added_today(files)            # of the whole folder, not just the newest
         files = files[: self.settings.max_recent]
         self._loaded = {k: v for k, v in self._loaded.items() if k in files}
         if not files:
@@ -305,7 +312,7 @@ class PickerView(QWidget):
             return
 
         self.empty.hide()
-        self.heading.setText(f"Recent clips  ·  newest {len(files)}")
+        self.heading.setText(f"Recent clips  ·  newest {len(files)}  ·  {today}")
         for i, key in enumerate(files):
             row = ClipRow(key[0])
             row.clicked.connect(self.clipChosen)

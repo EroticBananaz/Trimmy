@@ -374,6 +374,19 @@ def main():
         check("dropping a video on the clip list opens it", drop(w2, clips[0])
               and w2.stack.currentWidget() is w2.editor and w2.editor.path == clips[0])
         check("the folder box leaves drops to the window", not w2.picker.path_edit.acceptDrops())
+        # today's clips are counted over the whole folder, also past the newest few
+        days = Path(d) / "days"; days.mkdir()
+        noon = time.mktime(time.localtime()[:3] + (12, 0, 0, 0, 0, -1))
+        def dated(*times):
+            for i, t in enumerate(times):
+                f = days / f"{i}.mp4"; f.write_bytes(b""); os.utime(f, (t, t))
+            w2.picker.refresh()
+            return w2.picker.heading.text()
+        w2.picker.path_edit.setText(str(days)); saved.max_recent = 1
+        check("heading counts the clips added today", dated(noon, noon - 60, noon - 86400)
+              == "Recent clips  ·  newest 1  ·  2 added today")
+        check("heading says when none were added today",
+              dated(*[noon - 86400] * 3).endswith("none added today"))
         w2.close()
         for h in list(trimmy_log.log.handlers):      # release trimmy.log before cleanup
             h.close(); trimmy_log.log.removeHandler(h)
