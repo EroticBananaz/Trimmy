@@ -17,14 +17,14 @@ File Explorer then get an "Edit with Trimmy" option that opens the clip straight
 editor. If you move this folder, run it again. To take it out, add `-Remove`.
 
 ## Using it
-1. Pick your clips folder (it remembers it). Click a clip.
+1. Pick your clips folder (it remembers it). Click a clip, or drop any video on the window.
 2. Drag the green end handles to trim the start and end, or press I / O at the playhead.
 3. Optional middle cut: press S to split at the playhead, then double-click a section
    (or press Delete) to cut it out. Do it again to bring it back.
 4. Tick "Overwrite?" to replace the original, or leave it off to save `name_trimmed.mp4`
-   next to it. Click Save.
+   next to it. Click Save. "Show in folder" then opens File Explorer at the saved file.
 
-Keys: Space play/pause, Left/Right 0.05 seconds, Shift+Left/Right one second,
+Keys: Space (or click the video) play/pause, Left/Right 0.05 seconds, Shift+Left/Right one second,
 I / O set start / end, S split, Del cut section, Ctrl+Z / Ctrl+Y undo / redo,
 M mute, Up / Down volume, Esc back.
 
