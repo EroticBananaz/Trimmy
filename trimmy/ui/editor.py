@@ -320,6 +320,7 @@ class EditorView(QWidget):
         self.settings.save()
 
     def _set_play_icon(self, playing: bool):
+        self._shown_playing = playing
         self.play_btn.setIcon(icons.icon("pause" if playing else "play", self.settings.accent_color, 18))
 
     @property
@@ -566,7 +567,7 @@ class EditorView(QWidget):
         if self._unsent:
             self._seek(self._playhead, True)
         playing = self.player.playing
-        if self._play_icon_stale(playing):
+        if playing != self._shown_playing:
             self._set_play_icon(playing)
         if not playing:
             self._stopped()                       # the player stops itself at the end of the file
@@ -586,11 +587,6 @@ class EditorView(QWidget):
                 return
         if abs(t - self._playhead) > 1e-3:
             self._show_playhead(t)
-
-    def _play_icon_stale(self, playing: bool) -> bool:
-        stale = getattr(self, "_shown_playing", None) != playing
-        self._shown_playing = playing
-        return stale
 
     # ---- saving --------------------------------------------------------
     def save(self):

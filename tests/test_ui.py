@@ -270,6 +270,16 @@ def main():
         ed._seek(39.8, True); wait(700)
         check("playback stops at the end of the kept part",
               not ed.player.playing and abs(ed._playhead - 40) < 1e-6)
+        # play at the very end of the file: the player stops again before the editor looks
+        ed.edit.reset(); ed._refresh(); ed._seek(59.99, True); wait(200)
+        icons_set, real_icon = [], editor_mod.icons.icon
+        def record_icon(name, *a):
+            icons_set.append(name); return real_icon(name, *a)
+        editor_mod.icons.icon = record_icon
+        ed.toggle_play(); ed.player.set_playing(False); wait(150)
+        editor_mod.icons.icon = real_icon
+        check("the play button doesn't get stuck on pause", icons_set == ["pause", "play"])
+        ed.edit.set_out(40); ed._refresh()
         # a cancelled save that had to close the file opens it again at the same place
         ed._seek(25, True); wait(200)
         ed.overwrite.setChecked(True); ed.save(); ed._cancel_export()
