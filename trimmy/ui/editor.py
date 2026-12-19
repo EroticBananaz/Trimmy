@@ -304,6 +304,10 @@ class EditorView(QWidget):
     def _set_play_icon(self, playing: bool):
         self.play_btn.setIcon(icons.icon("pause" if playing else "play", self.settings.accent_color, 18))
 
+    @property
+    def exporting(self) -> bool:
+        return self._exporting
+
     # ---- opening / closing --------------------------------------------
     def open(self, path: str, info: MediaInfo | None = None):
         """info: what the picker already read about this file, to skip a second ffprobe."""

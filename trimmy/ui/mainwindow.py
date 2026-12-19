@@ -1,4 +1,6 @@
-from PySide6.QtCore import QRect, Qt
+import os
+
+from PySide6.QtCore import QRect, Qt, QTimer
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
@@ -21,6 +23,7 @@ class MainWindow(QWidget):
         self.setMinimumSize(900, 620)
         self.resize(1120, 760)
         self.setMouseTracking(True)
+        self.setAcceptDrops(True)
         self.setStyleSheet(f"MainWindow {{ background: {BG}; }}")
 
         self._outer = QVBoxLayout(self)
@@ -98,6 +101,35 @@ class MainWindow(QWidget):
         self.editor.shutdown()
         self._remember_geometry()
         super().closeEvent(e)
+
+    # ---- dropping a file on the window --------------------------------
+    def _dropped_video(self, mime) -> str | None:
+        """The first video among the dragged files; None during a save."""
+        if self.editor.exporting:
+            return None
+        for url in mime.urls():
+            path = os.path.normpath(url.toLocalFile()) if url.isLocalFile() else ""
+            if path.lower().endswith(tuple(self.settings.video_extensions)) and os.path.isfile(path):
+                return path
+        return None
+
+    def dragEnterEvent(self, e):
+        if self._dropped_video(e.mimeData()):
+            e.setDropAction(Qt.CopyAction)       # never a move: the file stays where it is
+            e.accept()
+        else:
+            e.ignore()
+
+    def dropEvent(self, e):
+        path = self._dropped_video(e.mimeData())
+        if path:
+            e.setDropAction(Qt.CopyAction)
+            e.accept()
+            self.activateWindow()
+            # afterwards, so Explorer isn't kept waiting while the clip opens
+            QTimer.singleShot(0, lambda: self.open_file(path))
+        else:
+            e.ignore()
 
     # ---- frameless window behaviour -----------------------------------
     def toggle_maximized(self):

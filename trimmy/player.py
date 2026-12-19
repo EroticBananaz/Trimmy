@@ -17,7 +17,8 @@ class MpvPlayer:
                 wid=str(int(widget.winId())), vo="gpu", hwdec="auto-safe",
                 keep_open="yes", hr_seek="yes", pause=True, idle="yes",
                 osc=False, osd_level=0, input_default_bindings=False,
-                input_vo_keyboard=False, cursor_autohide="no")
+                input_vo_keyboard=False, cursor_autohide="no",
+                drag_and_drop="no")     # the main window takes dropped files
         except Exception as e:  # noqa: BLE001
             raise PlayerUnavailable(f"The video player could not start: {e}")
 

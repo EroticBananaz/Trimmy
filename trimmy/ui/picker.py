@@ -183,6 +183,7 @@ class PickerView(QWidget):
         glyph.setPixmap(icons.pixmap("folder", theme.MUTED, 20))
         self.path_edit = QLineEdit(settings.last_folder)
         self.path_edit.setPlaceholderText("Choose the folder your clips are saved in…")
+        self.path_edit.setAcceptDrops(False)       # dropped files go to the main window
         self.path_edit.returnPressed.connect(self._path_entered)
         browse = QPushButton("Browse")
         browse.setObjectName("pill")

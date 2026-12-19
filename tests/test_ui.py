@@ -5,7 +5,8 @@ import os, subprocess, sys, tempfile, time
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 
-from PySide6.QtCore import QCoreApplication, QEventLoop, QPoint, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEventLoop, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
+from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -22,6 +23,19 @@ from trimmy.probe import probe
 
 def wait(ms):
     loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
+
+
+def drop(win, *paths):
+    """Drag files onto the window as Explorer does. True if the window takes them."""
+    mime = QMimeData(); mime.setUrls([QUrl.fromLocalFile(p) for p in paths])
+    args = (Qt.CopyAction | Qt.MoveAction, mime, Qt.LeftButton, Qt.NoModifier)
+    enter = QDragEnterEvent(QPoint(400, 300), *args)
+    QCoreApplication.sendEvent(win, enter)
+    if not enter.isAccepted():
+        return False
+    e = QDropEvent(QPointF(400, 300), *args)
+    QCoreApplication.sendEvent(win, e); wait(300)
+    return e.isAccepted() and e.dropAction() == Qt.CopyAction
 
 
 class LagPlayer:
@@ -291,6 +305,7 @@ def main():
         ed.save();
         at = ed._playhead; ed.nudge(1.0)
         check("nudge is ignored while saving", ed._exporting and ed._playhead == at)
+        check("a file dropped while saving is refused", not drop(w, clips[1]) and ed.path == clips[0])
         for _ in range(100):
             wait(100)
             if got: break
@@ -319,6 +334,15 @@ def main():
         w2.open_file(clips[1]); wait(300)
         check("a given file opens straight in the editor", w2.stack.currentWidget() is w2.editor
               and w2.editor.path == clips[1] and abs(w2.editor.info.duration - 90) < 1)
+        # files dropped on the window
+        notes = os.path.join(d, "notes.txt"); Path(notes).write_text("x")
+        check("dropping something else is refused", not drop(w2, notes) and w2.editor.path == clips[1])
+        check("dropping a video on an open clip switches to it", drop(w2, notes, clips[2], clips[0])
+              and w2.editor.path == clips[2] and abs(w2.editor.info.duration - 120) < 1)
+        w2.editor.go_back()
+        check("dropping a video on the clip list opens it", drop(w2, clips[0])
+              and w2.stack.currentWidget() is w2.editor and w2.editor.path == clips[0])
+        check("the folder box leaves drops to the window", not w2.picker.path_edit.acceptDrops())
         w2.close()
         for h in list(trimmy_log.log.handlers):      # release trimmy.log before cleanup
             h.close(); trimmy_log.log.removeHandler(h)
