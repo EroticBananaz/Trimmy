@@ -41,6 +41,12 @@ def prune_thumbs(keep_days: float = THUMB_KEEP_DAYS) -> None:
             pass
 
 
+def show_in_folder(path: str) -> None:
+    """Open File Explorer with the file selected."""
+    # one string: Explorer needs the quotes around the path only, not the whole argument
+    subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
+
+
 def _rounded(px: QPixmap, radius: int = 8) -> QPixmap:
     out = QPixmap(px.size())
     out.setDevicePixelRatio(px.devicePixelRatio())
@@ -209,6 +215,17 @@ class PickerView(QWidget):
         head.addWidget(self.heading)
         head.addStretch()
         head.addWidget(self.toast)
+        self.show_btn = QPushButton("Show in folder")
+        self.show_btn.setObjectName("ghost")
+        self.show_btn.setCursor(Qt.PointingHandCursor)
+        self.show_btn.clicked.connect(lambda: show_in_folder(self._toast_path))
+        self.show_btn.hide()
+        self._toast_path = ""
+        self._toast_timer = QTimer(self)
+        self._toast_timer.setSingleShot(True)
+        self._toast_timer.setInterval(8000)
+        self._toast_timer.timeout.connect(lambda: self.show_toast(""))
+        head.addWidget(self.show_btn)
         root.addLayout(head)
 
         self.scroll = QScrollArea()
@@ -229,9 +246,13 @@ class PickerView(QWidget):
         self.refresh()
 
     # ---- actions -------------------------------------------------------
-    def show_toast(self, text: str):
+    def show_toast(self, text: str, path: str = ""):
+        """A short message; with a path, also a button that shows the file in Explorer."""
         self.toast.setText(text)
-        QTimer.singleShot(8000, lambda: self.toast.setText("") if self.toast.text() == text else None)
+        self._toast_path = path
+        self.show_btn.setVisible(bool(path))
+        if text:
+            self._toast_timer.start()
 
     def browse(self):
         start = self.path_edit.text() or str(Path.home())

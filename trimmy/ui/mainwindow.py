@@ -86,9 +86,9 @@ class MainWindow(QWidget):
         self.stack.setCurrentWidget(self.picker)
         self.picker.refresh()
 
-    def _after_save(self, message: str):
+    def _after_save(self, path: str):
         self._show_picker()
-        self.picker.show_toast(message)
+        self.picker.show_toast(f"Saved {os.path.basename(path)}", path)
 
     def show_log(self):
         if self._log_view is None:

@@ -68,6 +68,24 @@ class ClickSlider(QSlider):
         super().mousePressEvent(e)
 
 
+class VideoArea(QWidget):
+    """Where the player draws. mpv's own window on top of it is disabled, so
+    Windows sends the clicks here."""
+    clicked = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setAttribute(Qt.WA_NativeWindow)
+        self.setAttribute(Qt.WA_StyledBackground)
+
+    def mousePressEvent(self, e):
+        e.accept()                        # otherwise the release goes to the window
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.LeftButton and self.rect().contains(e.position().toPoint()):
+            self.clicked.emit()
+
+
 class _ExportThread(QThread):
     progress = Signal(float)
     succeeded = Signal(str)
@@ -97,7 +115,7 @@ class _ExportThread(QThread):
 
 class EditorView(QWidget):
     backRequested = Signal()
-    saved = Signal(str)
+    saved = Signal(str)                   # path of the saved file
 
     def __init__(self, settings: Settings):
         super().__init__()
@@ -140,8 +158,8 @@ class EditorView(QWidget):
         root.addLayout(top)
 
         # video
-        self.video = QWidget()
-        self.video.setAttribute(Qt.WA_NativeWindow)
+        self.video = VideoArea()
+        self.video.clicked.connect(self.toggle_play)
         self.video.setStyleSheet("background: #0a0a0b;")
         self.video.setMinimumHeight(280)
         vl = QVBoxLayout(self.video)
@@ -171,7 +189,7 @@ class EditorView(QWidget):
         self.play_btn.setIconSize(QSize(18, 18))
         self.play_btn.setCursor(Qt.PointingHandCursor)
         self.play_btn.setFocusPolicy(Qt.NoFocus)
-        self.play_btn.setToolTip("Play / pause (Space)")
+        self.play_btn.setToolTip("Play / pause (Space, or click the video)")
         self.play_btn.clicked.connect(self.toggle_play)
         self.step_fwd = self._icon_btn("step-fwd", "+0.05", lambda: self.step(True))
         self.time_lbl = QLabel("0:00.00 / 0:00")
@@ -623,7 +641,7 @@ class EditorView(QWidget):
         self._timer.stop()
         if self.player:
             self.player.unload()
-        self.saved.emit(f"Saved {Path(out_path).name}")
+        self.saved.emit(out_path)
 
     def _restore_player(self):
         if self.player and Path(self.path).exists():

@@ -255,6 +255,11 @@ def main():
         ed.toggle_play(); wait(100)
         check("pausing leaves the playhead where the player stopped",
               not ed.player.playing and abs(ed._playhead - ed.player.position()) < 1e-6)
+        QTest.mouseClick(ed.video, Qt.LeftButton); playing = ed.player.playing
+        QTest.mouseClick(ed.video, Qt.LeftButton)
+        check("clicking the video plays and pauses", playing and not ed.player.playing)
+        QTest.mouseClick(ed.video, Qt.RightButton)
+        check("a right click on the video does nothing", not ed.player.playing)
         ed.edit.remove(20, 30); ed._refresh(); ed._seek(19.8, True); wait(200); seen.clear()
         ed.toggle_play(); wait(700); ed.toggle_play()
         check("the preview jumps over a cut once", ed._playhead > 30 and not backwards()
@@ -318,7 +323,23 @@ def main():
         logged = trimmy_log.read_log()
         check("the save is logged with its ffmpeg command",
               "Export (x264, copy):" in logged and "Saved " in logged and "2108.26_trimmed.mp4" in logged)
-        w.picker.show_toast("Saved 2108.26_trimmed.mp4")
+        shown = []
+        real_show, picker_mod.show_in_folder = picker_mod.show_in_folder, shown.append
+        check("the saved message has a Show in folder button",
+              w.picker.toast.text() == "Saved 2108.26_trimmed.mp4" and w.picker.show_btn.isVisible())
+        w.picker.show_btn.click()
+        check("Show in folder points at the saved file",
+              len(shown) == 1 and os.path.samefile(shown[0], out))
+        picker_mod.show_in_folder = real_show
+        launched = []
+        real_popen, picker_mod.subprocess.Popen = picker_mod.subprocess.Popen, launched.append
+        picker_mod.show_in_folder("C:/my clips/a, b.mp4")
+        picker_mod.subprocess.Popen = real_popen
+        check("Explorer gets the quoted path", launched == ['explorer /select,"C:\\my clips\\a, b.mp4"'])
+        w.picker._toast_timer.timeout.emit()
+        check("the button goes away with the message",
+              not w.picker.toast.text() and not w.picker.show_btn.isVisible())
+        w.picker.show_toast("Saved 2108.26_trimmed.mp4", str(out))
         wait(2500); w.grab().save(str(shots / "picker_after.png"))
         # remembered window size
         w.resize(1010, 700)
