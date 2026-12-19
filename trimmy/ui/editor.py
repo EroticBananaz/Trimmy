@@ -114,6 +114,9 @@ def confirm_delete(parent: QWidget, name: str) -> bool:
     yes.setObjectName("danger")
     cancel = box.addButton(QMessageBox.Cancel)
     cancel.setObjectName("pill")
+    for b in (yes, cancel):                   # named after Qt styled them, so style again
+        b.style().unpolish(b)
+        b.style().polish(b)
     box.setDefaultButton(cancel)              # so Enter or Esc never deletes
     box.exec()
     return box.clickedButton() is yes
