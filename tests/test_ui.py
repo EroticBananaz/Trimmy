@@ -413,12 +413,12 @@ def main():
         # the delete button
         asked, answer = [], [False]
         real_confirm = editor_mod.confirm_delete
-        editor_mod.confirm_delete = lambda parent, name: asked.append(name) or answer[0]
+        editor_mod.confirm_delete = lambda parent, path: asked.append(path) or answer[0]
         order = list(w2.picker._rows)
         w2.picker.clipChosen.emit(order[-2]); wait(300)
         e2.delete_btn.click()
         check("delete asks first, and does nothing on Cancel",
-              asked == [os.path.basename(order[-2])] and os.path.exists(order[-2])
+              asked == [order[-2]] and os.path.exists(order[-2])
               and e2.path == order[-2])
         answer[0] = True; e2.delete_btn.click(); wait(300)
         check("delete removes the file and opens the next clip", not os.path.exists(order[-2])

@@ -1,6 +1,7 @@
 """Screen 2: preview, timeline, and save."""
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from ..models import EditList
 from ..player import MpvPlayer, PlayerUnavailable
 from ..probe import MediaInfo, probe
 from ..settings import Settings
-from ..util import fmt_time
+from ..util import fmt_size, fmt_time, fmt_when
 from . import icons, theme
 from .timeline import Timeline
 
@@ -106,18 +107,23 @@ class NameEdit(QLineEdit):
         return False
 
 
-def confirm_delete(parent: QWidget, name: str) -> bool:
-    box = QMessageBox(QMessageBox.Warning, "Delete this file?",
-                      f"Delete {name}?\n\nIt is deleted for good, not moved to the Recycle Bin.",
-                      parent=parent)
-    yes = box.addButton("Delete", QMessageBox.DestructiveRole)
-    yes.setObjectName("danger")
-    cancel = box.addButton(QMessageBox.Cancel)
-    cancel.setObjectName("pill")
-    for b in (yes, cancel):                   # named after Qt styled them, so style again
-        b.style().unpolish(b)
+def confirm_delete(parent: QWidget, path: str) -> bool:
+    """Asks the way Windows does before a permanent delete."""
+    try:
+        st = os.stat(path)
+        details = f"\n{fmt_size(st.st_size)}  ·  {fmt_when(st.st_mtime)}"
+    except OSError:
+        details = ""
+    box = QMessageBox(QMessageBox.Warning, "Delete File",
+                      "Are you sure you want to permanently delete this file?\n\n"
+                      f"{Path(path).name}{details}", parent=parent)
+    yes, no = box.addButton(QMessageBox.Yes), box.addButton(QMessageBox.No)
+    for b, name in ((yes, "danger"), (no, "pill")):
+        b.setObjectName(name)
+        b.style().unpolish(b)                 # named after Qt styled it, so style again
         b.style().polish(b)
-    box.setDefaultButton(cancel)              # so Enter or Esc never deletes
+    box.setDefaultButton(no)                  # so Enter or Esc never deletes
+    box.setEscapeButton(no)
     box.exec()
     return box.clickedButton() is yes
 
@@ -671,7 +677,7 @@ class EditorView(QWidget):
         if self.player:
             self._pause()
         path = self.path
-        if not confirm_delete(self, Path(path).name) or self.path != path:
+        if not confirm_delete(self, path) or self.path != path:
             return
         if self.player:
             self.player.unload()
