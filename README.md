@@ -37,9 +37,10 @@ Keys, all within reach of the left hand:
 | --- | --- | --- |
 | Space | play / pause | click the video |
 | A / D | back / forward 0.05 seconds | Left / Right |
-| Shift+A / Shift+D | back / forward one second | Shift+Left / Right |
+| Shift+A / Shift+D | back / forward 0.5 seconds | Shift+Left / Right |
 | Q / E | set start / end at the playhead | I / O |
 | S | split at the playhead | |
+| Shift+S | remove all splits; cut sections come back, the start / end trim stays | |
 | X | cut the section, or bring it back | Delete |
 | Ctrl+Z / Ctrl+Shift+Z | undo / redo | Ctrl+Y |
 | Ctrl+S | save | |

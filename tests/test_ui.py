@@ -403,15 +403,25 @@ def main():
             e2.edit.reset(); e2.cuts = []; e2._refresh(); e2._seek(10, True)
             press(fwd, fwd, back); moved = near(e2._playhead, 10.05)
             press(f"Shift+{fwd}", f"Shift+{fwd}", f"Shift+{back}")
-            moved = moved and near(e2._playhead, 11.05)
+            moved = moved and near(e2._playhead, 10.55)
             press(start); e2._seek(40, True); press(end)
             e2._seek(20, True); press("S"); e2._seek(30, True); press("S")
             e2._seek(25, True); press(cut)
             kept = [(r.start, r.end) for r in e2.edit.kept]
             press(cut)
             check(f"keys {back} {fwd} {start} {end} {cut} edit the clip", moved
-                  and [round(t, 2) for r in kept for t in r] == [11.05, 20, 30, 40]
+                  and [round(t, 2) for r in kept for t in r] == [10.55, 20, 30, 40]
                   and len(e2.edit.kept) == 1)
+        # Shift+S takes out every split at once, but not the start / end trim
+        press("X"); before, n = e2._state(), len(e2._undo)
+        press("Shift+S")
+        check("Shift+S removes all splits and keeps the trim", not e2.cuts
+              and [(round(r.start, 2), r.end) for r in e2.edit.kept] == [(10.55, 40)])
+        press("Shift+S"); once = len(e2._undo) == n + 1
+        press("Ctrl+Z")
+        check("one undo brings the splits and cuts back", once and e2._state() == before)
+        press("S", "Shift+S", "S")
+        check("S still splits after that", len(e2.cuts) == 1)
         e2.player = real_player
         e2.edit.reset(); e2.cuts = []; e2._undo.clear(); e2._redo.clear(); e2._seek(0, True)
         for bad, why in (("a/b", "can't contain"), ("nul", "doesn't allow"),

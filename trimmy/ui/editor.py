@@ -23,6 +23,7 @@ from . import icons, theme
 from .timeline import Timeline
 
 
+LONG_STEP = 0.5         # seconds, for Shift with a step key
 SEEK_TIMEOUT = 1.0      # seconds to wait for the player to reach a seek target
 
 
@@ -343,12 +344,13 @@ class EditorView(QWidget):
         # A, D, Q, E and X are there so everything can be done with the left hand
         for keys, fn in (("Space", self.toggle_play),
                          ("A", lambda: self.step(False)), ("D", lambda: self.step(True)),
-                         ("Shift+A", lambda: self.nudge(-1.0)), ("Shift+D", lambda: self.nudge(1.0)),
+                         ("Shift+A", lambda: self.nudge(-LONG_STEP)), ("Shift+D", lambda: self.nudge(LONG_STEP)),
                          ("Q", self.mark_in), ("E", self.mark_out),
                          ("X", lambda: self.toggle_at(self._playhead)), ("Left", lambda: self.step(False)),
                          ("Right", lambda: self.step(True)),
-                         ("Shift+Left", lambda: self.nudge(-1.0)), ("Shift+Right", lambda: self.nudge(1.0)),
+                         ("Shift+Left", lambda: self.nudge(-LONG_STEP)), ("Shift+Right", lambda: self.nudge(LONG_STEP)),
                          ("I", self.mark_in), ("O", self.mark_out), ("S", self.split),
+                         ("Shift+S", self.clear_splits),
                          ("Delete", lambda: self.toggle_at(self._playhead)),
                          ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
                          ("M", self.toggle_mute), ("Up", lambda: self._bump_volume(5)),
@@ -542,6 +544,16 @@ class EditorView(QWidget):
             return
         self._push_undo()
         self.cuts = sorted(self.cuts + [t])
+        self._refresh()
+
+    def clear_splits(self):
+        """Remove every split, which brings back the sections cut between them.
+        The start and end trim stay."""
+        if self._exporting or not self.cuts:
+            return
+        self._push_undo()
+        self.cuts = []
+        self.edit.restore_within_trim(0.0, self.edit.duration)
         self._refresh()
 
     def _bounds(self):
