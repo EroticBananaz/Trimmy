@@ -4,12 +4,14 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, QSize, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QEvent, QPointF, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
-from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QLabel, QMessageBox,
-                               QProgressBar, QPushButton, QSlider, QStyle, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
+                               QMessageBox, QProgressBar, QPushButton, QSizePolicy, QSlider,
+                               QStyle, QVBoxLayout, QWidget)
 
-from ..exporter import ExportCancelled, ExportError, Exporter, can_overwrite
+from ..exporter import (ExportCancelled, ExportError, Exporter, can_overwrite, clean_stem,
+                        delete_file, name_taken, output_suffix, renamed_path)
 from ..log import log
 from ..models import EditList
 from ..player import MpvPlayer, PlayerUnavailable
@@ -68,6 +70,55 @@ class ClickSlider(QSlider):
         super().mousePressEvent(e)
 
 
+class NameEdit(QLineEdit):
+    """The file name box. While it has the focus, keys type instead of being editor
+    shortcuts; Enter, Esc or a click anywhere else gives the shortcuts back."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("name")
+        self.setFocusPolicy(Qt.ClickFocus)        # never by itself, or Space would type
+        self.setMaxLength(250)
+
+    def event(self, e):
+        if e.type() == QEvent.ShortcutOverride and not e.matches(QKeySequence.Save):
+            e.accept()
+            return True
+        return super().event(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
+            self.clearFocus()
+        else:
+            super().keyPressEvent(e)
+
+    def focusInEvent(self, e):
+        super().focusInEvent(e)
+        QApplication.instance().installEventFilter(self)
+
+    def focusOutEvent(self, e):
+        super().focusOutEvent(e)
+        QApplication.instance().removeEventFilter(self)
+
+    def eventFilter(self, obj, e):
+        if e.type() == QEvent.MouseButtonPress and isinstance(obj, QWidget) and obj is not self:
+            self.clearFocus()
+        return False
+
+
+def confirm_delete(parent: QWidget, name: str) -> bool:
+    box = QMessageBox(QMessageBox.Warning, "Delete this file?",
+                      f"Delete {name}?\n\nIt is deleted for good, not moved to the Recycle Bin.",
+                      parent=parent)
+    yes = box.addButton("Delete", QMessageBox.DestructiveRole)
+    yes.setObjectName("danger")
+    cancel = box.addButton(QMessageBox.Cancel)
+    cancel.setObjectName("pill")
+    box.setDefaultButton(cancel)              # so Enter or Esc never deletes
+    box.exec()
+    return box.clickedButton() is yes
+
+
 class VideoArea(QWidget):
     """Where the player draws. mpv's own window on top of it is disabled, so
     Windows sends the clicks here."""
@@ -92,14 +143,16 @@ class _ExportThread(QThread):
     failed = Signal(str)
     cancelled = Signal()
 
-    def __init__(self, exporter, src, edit, info, settings, overwrite):
+    def __init__(self, exporter, src, edit, info, settings, overwrite, new_stem=None):
         super().__init__()
+        self.new_stem = new_stem
         self.exporter, self.args = exporter, (src, edit, info, settings, overwrite)
 
     def run(self):
         started = time.monotonic()
         try:
-            res = self.exporter.run(*self.args, on_progress=self.progress.emit)
+            res = self.exporter.run(*self.args, on_progress=self.progress.emit,
+                                    new_stem=self.new_stem)
             log.info("Saved %s in %.1fs", res.output_path, time.monotonic() - started)
             self.succeeded.emit(res.output_path)
         except ExportCancelled:
@@ -116,6 +169,7 @@ class _ExportThread(QThread):
 class EditorView(QWidget):
     backRequested = Signal()
     saved = Signal(str)                   # path of the saved file
+    deleted = Signal(str)                 # path of the file that is gone
 
     def __init__(self, settings: Settings):
         super().__init__()
@@ -155,6 +209,9 @@ class EditorView(QWidget):
         top.addWidget(self.title)
         top.addStretch()
         top.addWidget(self.details)
+        top.addSpacing(8)
+        self.delete_btn = self._icon_btn("trash", "Delete this file", self.delete_clip)
+        top.addWidget(self.delete_btn)
         root.addLayout(top)
 
         # video
@@ -229,6 +286,7 @@ class EditorView(QWidget):
         bottom = QHBoxLayout()
         self.hint = QLabel("Space play  ·  I / O set start / end  ·  S split  ·  Del cut section  ·  Ctrl+Z undo")
         self.hint.setObjectName("muted")
+        self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # gives way first
         self.progress = QProgressBar()
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
@@ -236,6 +294,13 @@ class EditorView(QWidget):
         self.status = QLabel("")
         self.status.setObjectName("muted")
         self.status.hide()
+        self.name_edit = NameEdit()
+        self.name_edit.setFixedWidth(210)
+        self.name_edit.setToolTip("Type another name to rename the file when you save.\n"
+                                  "Overwrite checked: the original is deleted.\n"
+                                  "Overwrite unchecked: the original is kept.")
+        self.name_suffix = QLabel("")
+        self.name_suffix.setObjectName("muted")
         self.overwrite = CheckBox("Overwrite?", accent)
         self.overwrite.setChecked(settings.overwrite)
         self.save_btn = QPushButton("  Save")
@@ -249,10 +314,13 @@ class EditorView(QWidget):
         self.cancel_btn.setCursor(Qt.PointingHandCursor)
         self.cancel_btn.clicked.connect(self._cancel_export)
         self.cancel_btn.hide()
-        bottom.addWidget(self.hint)
+        bottom.addWidget(self.hint, 1)
         bottom.addWidget(self.progress, 1)
         bottom.addWidget(self.status)
-        bottom.addStretch()
+        bottom.addSpacing(14)
+        bottom.addWidget(self.name_edit)
+        bottom.addWidget(self.name_suffix)
+        bottom.addSpacing(14)
         bottom.addWidget(self.overwrite)
         bottom.addSpacing(14)
         bottom.addWidget(self.cancel_btn)
@@ -332,6 +400,10 @@ class EditorView(QWidget):
         """info: what the picker already read about this file, to skip a second ffprobe."""
         self.path = path
         self.title.setText(Path(path).name)
+        self.name_edit.setText(Path(path).stem)
+        self.name_edit.setCursorPosition(0)
+        self.name_edit.setPlaceholderText(Path(path).stem)
+        self.name_suffix.setText(output_suffix(path))
         self.status.hide()
         self._sync_overwrite()
         try:
@@ -588,14 +660,51 @@ class EditorView(QWidget):
         if abs(t - self._playhead) > 1e-3:
             self._show_playhead(t)
 
+    # ---- deleting ------------------------------------------------------
+    def delete_clip(self):
+        """Delete the open file for good, after asking."""
+        if self._exporting or not self.path:
+            return
+        if self.player:
+            self._pause()
+        path = self.path
+        if not confirm_delete(self, Path(path).name) or self.path != path:
+            return
+        if self.player:
+            self.player.unload()
+        try:
+            delete_file(path)
+        except OSError as e:
+            log.error("Couldn't delete %s: %s", path, e)
+            self._restore_player()
+            QMessageBox.warning(self, "Couldn't delete", f"{Path(path).name} couldn't be deleted "
+                                f"(is it open in another program?):\n{e}")
+            return
+        self._timer.stop()
+        self.deleted.emit(path)
+
     # ---- saving --------------------------------------------------------
+    def _new_stem(self) -> str | None:
+        """The name typed in the box, or None if it's still the file's own.
+        Raises ValueError if it can't be used."""
+        stem = clean_stem(self.name_edit.text(), output_suffix(self.path))
+        return stem if stem and stem != Path(self.path).stem else None
+
     def save(self):
         if self._exporting or not self.info or not self.edit.kept:
             return
-        if self.edit.is_untouched:
-            self._flash("Nothing trimmed yet")
-            return
         overwrite = self.overwrite.isChecked()
+        try:
+            new_stem = self._new_stem()
+        except ValueError as e:
+            self.flash(str(e))
+            return
+        if self.edit.is_untouched and not new_stem:
+            self.flash("Nothing trimmed yet")
+            return
+        if new_stem and name_taken(self.path, new_stem, overwrite):
+            self.flash(f"{Path(renamed_path(self.path, new_stem)).name} already exists")
+            return
         if can_overwrite(self.path):     # a .webm clip mustn't reset the preference
             self.settings.overwrite = overwrite
             self.settings.save()
@@ -606,7 +715,7 @@ class EditorView(QWidget):
         self._set_exporting(True)
         self._exporter = Exporter()
         self._thread = _ExportThread(self._exporter, self.path, self.edit, self.info,
-                                     self.settings, overwrite)
+                                     self.settings, overwrite, new_stem)
         self._thread.progress.connect(lambda f: self.progress.setValue(int(f * 1000)))
         self._thread.succeeded.connect(self._export_done)
         self._thread.failed.connect(self._export_failed)
@@ -627,6 +736,8 @@ class EditorView(QWidget):
         self.save_btn.setVisible(not on)
         self.overwrite.setEnabled(not on and can_overwrite(self.path))
         self.timeline.setEnabled(not on)
+        self.name_edit.setEnabled(not on)
+        self.delete_btn.setEnabled(not on)
         if on:
             self.progress.setValue(0)
             self.status.hide()
@@ -652,9 +763,9 @@ class EditorView(QWidget):
     def _export_cancelled(self):
         self._set_exporting(False)
         self._restore_player()
-        self._flash("Save cancelled")
+        self.flash("Save cancelled")
 
-    def _flash(self, text: str):
+    def flash(self, text: str):
         self.status.setText(text)
         self.status.show()
         QTimer.singleShot(3000, self.status.hide)

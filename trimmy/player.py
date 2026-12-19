@@ -1,6 +1,8 @@
 """Video preview using libmpv, embedded in a Qt widget."""
 from __future__ import annotations
 
+import time
+
 
 class PlayerUnavailable(Exception):
     pass
@@ -28,9 +30,12 @@ class MpvPlayer:
         self._mpv.command("loadfile", path, "replace", -1, f"start={max(at, 0):.3f}")
 
     def unload(self):
-        """Stop and release the file (needed before overwriting it on Windows)."""
+        """Stop and release the file (Windows can't replace, rename or delete it before)."""
         try:
             self._mpv.command("stop")
+            end = time.monotonic() + 1.0          # the file is closed a moment later
+            while not self._mpv.idle_active and time.monotonic() < end:
+                time.sleep(0.005)
         except Exception:  # noqa: BLE001
             pass
 

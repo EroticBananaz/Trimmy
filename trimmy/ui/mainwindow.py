@@ -47,6 +47,7 @@ class MainWindow(QWidget):
         self.picker.clipChosen.connect(self._open_clip)
         self.editor.backRequested.connect(self._show_picker)
         self.editor.saved.connect(self._after_save)
+        self.editor.deleted.connect(self._after_delete)
 
     # ---- remembered window size / position ----------------------------
     def _title_visible_at(self, x: int, y: int, w: int) -> bool:
@@ -93,6 +94,18 @@ class MainWindow(QWidget):
     def _after_save(self, path: str):
         self._show_picker()
         self.picker.show_toast(f"Saved {os.path.basename(path)}", path)
+
+    def _after_delete(self, path: str):
+        """Go on to the next clip in the list, if there is one."""
+        message = f"Deleted {os.path.basename(path)}"
+        clip = self.picker.clip_after(path)
+        if clip is None:
+            self._show_picker()
+            self.picker.show_toast(message)
+            return
+        self.picker.refresh()
+        self._open_clip(clip)
+        self.editor.flash(message)
 
     def show_log(self):
         if self._log_view is None:

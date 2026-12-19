@@ -374,6 +374,70 @@ def main():
         check("dropping a video on the clip list opens it", drop(w2, clips[0])
               and w2.stack.currentWidget() is w2.editor and w2.editor.path == clips[0])
         check("the folder box leaves drops to the window", not w2.picker.path_edit.acceptDrops())
+        # the file name box
+        e2, box = w2.editor, w2.editor.name_edit
+        check("the name box holds the file's name", box.text() == "2108.26"
+              and e2.name_suffix.text() == ".mp4" and not box.hasFocus())
+        QApplication.setActiveWindow(w2)
+        QTest.mouseClick(box, Qt.LeftButton); box.selectAll()
+        before = e2._state()
+        QTest.keyClicks(box, "so it is")             # S, I, O and Space are editor shortcuts
+        QTest.keyClick(box, Qt.Key_Left); QTest.keyClick(box, Qt.Key_Delete)
+        check("typing a name doesn't trigger shortcuts",
+              box.text() == "so it i" and e2._state() == before and e2._playhead == 0)
+        QTest.keyClick(box, Qt.Key_Escape)
+        check("Esc leaves the box, not the clip", not box.hasFocus()
+              and w2.stack.currentWidget() is e2)
+        QTest.mouseClick(box, Qt.LeftButton)
+        QTest.mouseClick(e2.timeline, Qt.LeftButton, Qt.NoModifier, QPoint(300, 40))
+        check("a click elsewhere leaves the box too", not box.hasFocus())
+        for bad, why in (("a/b", "can't contain"), ("nul", "doesn't allow"),
+                         ("2054.11.MP4", "already exists"), ("2108.26", "Nothing trimmed"),
+                         ("  ", "Nothing trimmed")):
+            box.setText(bad); e2.overwrite.setChecked(True); e2.save()
+            check(f"saving as {bad!r} is refused", why in e2.status.text() and not e2.exporting)
+        def save_as(name, overwrite):
+            got.clear(); box.setText(name); e2.overwrite.setChecked(overwrite); e2.save()
+            for _ in range(100):
+                if got: break
+                wait(50)
+            return os.path.basename(got[0]) if got else None
+        e2.saved.connect(got.append)
+        size = os.path.getsize(clips[0])
+        check("renaming without a trim keeps the file as it is",
+              save_as("renamed clip", True) == "renamed clip.mp4" and not os.path.exists(clips[0])
+              and os.path.getsize(os.path.join(d, "renamed clip.mp4")) == size)
+        check("the list shows the new name", w2.stack.currentWidget() is w2.picker
+              and os.path.join(d, "renamed clip.mp4") in w2.picker._rows)
+
+        # the delete button
+        asked, answer = [], [False]
+        real_confirm = editor_mod.confirm_delete
+        editor_mod.confirm_delete = lambda parent, name: asked.append(name) or answer[0]
+        order = list(w2.picker._rows)
+        w2.picker.clipChosen.emit(order[-2]); wait(300)
+        e2.delete_btn.click()
+        check("delete asks first, and does nothing on Cancel",
+              asked == [os.path.basename(order[-2])] and os.path.exists(order[-2])
+              and e2.path == order[-2])
+        answer[0] = True; e2.delete_btn.click(); wait(300)
+        check("delete removes the file and opens the next clip", not os.path.exists(order[-2])
+              and w2.stack.currentWidget() is e2 and e2.path == order[-1]
+              and e2.status.text() == f"Deleted {os.path.basename(order[-2])}")
+        with open(order[-1], "rb"):                  # in use by another program
+            real_warning, warned = editor_mod.QMessageBox.warning, []
+            editor_mod.QMessageBox.warning = lambda *a: warned.append(a[1])
+            e2.delete_btn.click()
+            editor_mod.QMessageBox.warning = real_warning
+        check("a file in use can't be deleted, and stays open", warned == ["Couldn't delete"]
+              and os.path.exists(order[-1]) and e2.path == order[-1])
+        e2.delete_btn.click(); wait(300)
+        check("after the last clip, delete goes back to the list", not os.path.exists(order[-1])
+              and w2.stack.currentWidget() is w2.picker
+              and w2.picker.toast.text() == f"Deleted {os.path.basename(order[-1])}"
+              and not w2.picker.show_btn.isVisible())
+        editor_mod.confirm_delete = real_confirm
+
         # today's clips are counted over the whole folder, also past the newest few
         days = Path(d) / "days"; days.mkdir()
         noon = time.mktime(time.localtime()[:3] + (12, 0, 0, 0, 0, -1))
@@ -387,6 +451,7 @@ def main():
               == "Recent clips  ·  newest 1  ·  2 added today")
         check("heading says when none were added today",
               dated(*[noon - 86400] * 3).endswith("none added today"))
+        w2.picker._pool.waitForDone()
         w2.close()
         for h in list(trimmy_log.log.handlers):      # release trimmy.log before cleanup
             h.close(); trimmy_log.log.removeHandler(h)

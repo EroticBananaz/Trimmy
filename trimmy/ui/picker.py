@@ -279,6 +279,12 @@ class PickerView(QWidget):
         except OSError:
             return None
 
+    def clip_after(self, path: str) -> str | None:
+        """The clip listed below this one, if any is still there."""
+        listed = list(self._rows)
+        here = [i for i, p in enumerate(listed) if os.path.normcase(p) == os.path.normcase(path)]
+        return next((p for p in listed[here[0] + 1:] if os.path.isfile(p)), None) if here else None
+
     def refresh(self):
         self._pool.clear()                     # jobs still queued are for the old list
         for row in self._rows.values():

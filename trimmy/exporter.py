@@ -9,12 +9,18 @@
   the joins are clean.
 - All audio tracks are preserved.
 - Overwrite: writes a temp file first and replaces the original only on success.
+- A new name: the result gets that name. With overwrite, the original is deleted
+  once the new file is in place. If nothing was trimmed the file is simply renamed
+  (or copied), without re-encoding.
 """
 from __future__ import annotations
 
 import os
+import re
+import shutil
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -73,6 +79,57 @@ def unique_copy_path(src: str) -> str:
         candidate = p.with_name(f"{p.stem}_trimmed ({n}){suffix}")
         n += 1
     return str(candidate)
+
+
+def clean_stem(text: str, suffix: str) -> str:
+    """A typed file name without its extension. Raises ValueError, with a message
+    for the user, if Windows (or Trimmy) can't use it."""
+    stem = text.strip()
+    if suffix and stem.lower().endswith(suffix.lower()):
+        stem = stem[:-len(suffix)].rstrip()
+    if re.search(r'[<>:"/\\|?*\x00-\x1f]', stem):
+        raise ValueError('A file name can\'t contain  < > : " / \\ | ? *')
+    if stem.endswith("."):
+        raise ValueError("A file name can't end with a dot")
+    if re.fullmatch(r"(con|prn|aux|nul|com\d|lpt\d)(\..*)?", stem, re.IGNORECASE):
+        raise ValueError(f"Windows doesn't allow the name {stem}")
+    if stem.endswith(TEMP_MARK):              # the clip list would delete it as a leftover
+        raise ValueError(f"A file name can't end with {TEMP_MARK}")
+    if len(stem + suffix) > 255:
+        raise ValueError("That name is too long")
+    return stem
+
+
+def renamed_path(src: str, stem: str) -> str:
+    return str(Path(src).with_name(stem + output_suffix(src)))
+
+
+def name_taken(src: str, stem: str, overwrite: bool) -> bool:
+    """True if saving under this name would hit an existing file. When overwriting,
+    the original itself doesn't count (a change of upper/lower case)."""
+    dst = renamed_path(src, stem)
+    return os.path.exists(dst) and not (overwrite and os.path.samefile(src, dst))
+
+
+def _when_released(action: Callable[[], None], seconds: float = 2.0) -> None:
+    """Run a file operation, trying again for a moment if the file is still in use."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return action()
+        except PermissionError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.05)
+
+
+def delete_file(path: str) -> None:
+    """Delete for good (no Recycle Bin). Raises OSError if it can't be."""
+    try:
+        _when_released(lambda: os.remove(path))
+    except FileNotFoundError:
+        pass                                  # already gone
+    log.info("Deleted %s", path)
 
 
 def _video_args(encoder: str, info: MediaInfo, settings: Settings) -> list[str]:
@@ -144,8 +201,16 @@ class Exporter:
             self._proc.terminate()
 
     def run(self, src: str, edit: EditList, info: MediaInfo, settings: Settings,
-            overwrite: bool, on_progress: Callable[[float], None] | None = None
-            ) -> ExportResult:
+            overwrite: bool, on_progress: Callable[[float], None] | None = None,
+            new_stem: str | None = None) -> ExportResult:
+        """new_stem: save under this name instead (no extension, see clean_stem)."""
+        overwrite = overwrite and can_overwrite(src)
+        final = renamed_path(src, new_stem) if new_stem else None
+        if final and name_taken(src, new_stem, overwrite):
+            raise ExportError(f"{Path(final).name} already exists.")
+        if final and edit.is_untouched and can_overwrite(src):
+            return self._rename_only(src, final, overwrite, on_progress)
+
         ffmpeg = find_ffmpeg()
         if not ffmpeg:
             raise ExportError("ffmpeg was not found on PATH.")
@@ -154,11 +219,10 @@ class Exporter:
             raise ExportCancelled()
 
         srcp = Path(src)
-        overwrite = overwrite and can_overwrite(src)
         if overwrite:
             dst = str(srcp.with_name(f"{srcp.stem}{TEMP_MARK}{srcp.suffix}"))
         else:
-            dst = unique_copy_path(src)
+            dst = final or unique_copy_path(src)
 
         cmd = build_command(ffmpeg, src, dst, edit, info, settings, encoder)
         log.info("Export (%s, %s): %s", encoder, "overwrite" if overwrite else "copy",
@@ -201,6 +265,20 @@ class Exporter:
 
         if on_progress:
             on_progress(1.0)
+        if overwrite and final and not os.path.exists(final):
+            try:
+                os.rename(dst, final)
+            except OSError as e:
+                _silent_remove(dst)
+                raise ExportError(f"Export succeeded but {Path(final).name} "
+                                  f"couldn't be written: {e}")
+            try:
+                delete_file(src)
+            except OSError:
+                raise ExportError(
+                    f"The trim was saved as {Path(final).name}, but the original couldn't "
+                    f"be deleted (is it open in another program?).")
+            return ExportResult(final, True)
         if overwrite:
             try:
                 os.replace(dst, src)
@@ -218,8 +296,42 @@ class Exporter:
                     f"The original couldn't be replaced (is it open in another "
                     f"program?), so the trim was saved as a copy instead:\n"
                     f"{Path(copy).name}")
-            return ExportResult(src, True)
+            if final:                         # only upper/lower case changes
+                os.rename(src, final)
+            return ExportResult(final or src, True)
         return ExportResult(dst, False)
+
+    def _rename_only(self, src: str, final: str, overwrite: bool, on_progress) -> ExportResult:
+        """Nothing was trimmed: rename the file, or copy it as it is."""
+        log.info("%s without re-encoding: %s -> %s", "Rename" if overwrite else "Copy", src, final)
+        if overwrite:
+            try:
+                _when_released(lambda: os.rename(src, final))
+            except OSError as e:
+                raise ExportError(f"The file couldn't be renamed (is it open in another "
+                                  f"program?): {e}")
+            return ExportResult(final, True)
+        p = Path(final)
+        tmp = str(p.with_name(f"{p.stem}{TEMP_MARK}{p.suffix}"))
+        try:
+            total, done = max(os.path.getsize(src), 1), 0
+            with open(src, "rb") as a, open(tmp, "wb") as b:
+                while chunk := a.read(8 << 20):
+                    if self._cancel.is_set():
+                        raise ExportCancelled()
+                    b.write(chunk)
+                    done += len(chunk)
+                    if on_progress:
+                        on_progress(done / total)
+            shutil.copystat(src, tmp)
+            os.rename(tmp, final)
+        except OSError as e:
+            _silent_remove(tmp)
+            raise ExportError(f"The file couldn't be copied: {e}")
+        except BaseException:
+            _silent_remove(tmp)
+            raise
+        return ExportResult(final, False)
 
 
 def is_temp_file(path: str | Path) -> bool:

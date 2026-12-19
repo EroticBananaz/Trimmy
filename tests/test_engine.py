@@ -4,7 +4,7 @@ Uses the x264 encoder so it works on any machine (including without a GPU)."""
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
-from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_command,
+from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_command, clean_stem,
                              remove_stale_temp_files, unique_copy_path)
 from trimmy.models import EditList, Range
 from trimmy.probe import probe
@@ -185,6 +185,65 @@ def main():
         check("blocked overwrite leaves the original and no temp file",
               abs(probe(held).duration - 10) < 0.3
               and not any("trimmy-tmp" in n for n in os.listdir(d)))
+
+        # --- saving under a new name
+        r = os.path.join(d, "renames"); os.mkdir(r)
+        base = os.path.join(r, "clip.mp4"); make_clip(base)
+        rinfo = probe(base); whole = EditList(rinfo.duration)
+        e = EditList(rinfo.duration); e.keep_only(2, 7)
+        ls = lambda: sorted(os.listdir(r))
+        res = Exporter().run(base, e, rinfo, s, overwrite=False, new_stem="best")
+        check("trim under a new name keeps the original", ls() == ["best.mp4", "clip.mp4"]
+              and not res.overwrote and abs(probe(res.output_path).duration - 5) < 0.3
+              and abs(probe(base).duration - 10) < 0.3)
+        for over in (False, True):
+            try:
+                Exporter().run(base, e, rinfo, s, overwrite=over, new_stem="best")
+                check("a name that is taken is refused", False)
+            except ExportError as ex:
+                check("a name that is taken is refused", "already exists" in str(ex)
+                      and abs(probe(base).duration - 10) < 0.3)
+        data = Path(base).read_bytes()
+        seen = []
+        res = Exporter().run(base, whole, rinfo, s, overwrite=False, on_progress=seen.append,
+                             new_stem="copy")
+        check("untrimmed, new name: an exact copy", ls() == ["best.mp4", "clip.mp4", "copy.mp4"]
+              and Path(res.output_path).read_bytes() == data and seen[-1] == 1.0)
+        ex = Exporter(); ex.cancel()
+        try:
+            ex.run(base, whole, rinfo, s, overwrite=False, new_stem="never")
+            check("a cancelled copy leaves nothing behind", False)
+        except ExportCancelled:
+            check("a cancelled copy leaves nothing behind",
+                  ls() == ["best.mp4", "clip.mp4", "copy.mp4"])
+        with open(base, "rb"):
+            try:
+                Exporter().run(base, e, rinfo, s, overwrite=True, new_stem="held")
+                check("original in use: reported, and both files are kept", False)
+            except ExportError as ex:
+                check("original in use: reported, and both files are kept", "held.mp4" in str(ex)
+                      and Path(base).read_bytes() == data
+                      and abs(probe(os.path.join(r, "held.mp4")).duration - 5) < 0.3)
+        os.remove(os.path.join(r, "held.mp4"))
+        res = Exporter().run(base, e, rinfo, s, overwrite=True, new_stem="final")
+        check("overwrite under a new name deletes the original", res.overwrote
+              and ls() == ["best.mp4", "copy.mp4", "final.mp4"]
+              and abs(probe(res.output_path).duration - 5) < 0.3)
+        copy = os.path.join(r, "copy.mp4")
+        Exporter().run(copy, whole, rinfo, s, overwrite=True, new_stem="Copy")
+        check("untrimmed, overwrite: just renamed, even if only the case changes",
+              ls() == ["Copy.mp4", "best.mp4", "final.mp4"]
+              and Path(copy).read_bytes() == data)
+        Exporter().run(copy, e, rinfo, s, overwrite=True, new_stem="COPY")
+        check("trim with only the case changed replaces the original",
+              ls() == ["COPY.mp4", "best.mp4", "final.mp4"] and abs(probe(copy).duration - 5) < 0.3)
+        check("a typed extension is dropped", clean_stem(" a b.MP4 ", ".mp4") == "a b"
+              and clean_stem("v1.2", ".mp4") == "v1.2")
+        for name in ("a:b", "a\\b", "what?", "con", "LPT1.x", "end.", "x.trimmy-tmp", "y" * 252):
+            try:
+                clean_stem(name, ".mp4"); check(f"name {name[:12]!r} is refused", False)
+            except ValueError:
+                check(f"name {name[:12]!r} is refused", True)
 
         # --- temp files left by a crashed export are cleaned up
         stale = os.path.join(d, "gone.trimmy-tmp.mp4")

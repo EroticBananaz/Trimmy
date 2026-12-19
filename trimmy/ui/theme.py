@@ -20,6 +20,9 @@ QPushButton#pill { border: 1px solid @ACCENT@; color: @ACCENT@; border-radius: 1
                    padding: 6px 18px; font-weight: 600; }
 QPushButton#pill:hover { background: rgba(@ACCENT_RGB@, 0.14); }
 QPushButton#pill:disabled { border-color: @BORDER@; color: @MUTED@; }
+QPushButton#danger { background: #c42b1c; color: #ffffff; border-radius: 17px;
+                     padding: 7px 22px; font-weight: 700; }
+QPushButton#danger:hover { background: #d8402f; }
 QPushButton#primary { background: @ACCENT@; color: #07140c; border-radius: 17px;
                       padding: 7px 22px; font-weight: 700; }
 QPushButton#primary:hover { background: @ACCENT_HI@; }
@@ -41,6 +44,10 @@ QFrame#bar QPushButton, QFrame#bar QLabel { background: transparent; }
 QFrame#clipRow { background: @PANEL@; border: 1px solid @BORDER@; border-radius: 12px; }
 QFrame#clipRow:hover { background: @PANEL_HI@; border-color: @ACCENT@; }
 QFrame#line { background: @BORDER@; max-height: 1px; min-height: 1px; border: none; }
+
+QLineEdit#name { background: @PANEL@; border: 1px solid @BORDER@; border-radius: 8px; padding: 5px 9px; }
+QLineEdit#name:focus { border-color: @ACCENT@; }
+QLineEdit#name:disabled { color: @MUTED@; }
 
 QProgressBar { background: @PANEL_HI@; border: none; border-radius: 4px; max-height: 8px; min-height: 8px; }
 QProgressBar::chunk { background: @ACCENT@; border-radius: 4px; }

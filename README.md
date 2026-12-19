@@ -23,6 +23,13 @@ editor. If you move this folder, run it again. To take it out, add `-Remove`.
    (or press Delete) to cut it out. Do it again to bring it back.
 4. Tick "Overwrite?" to replace the original, or leave it off to save `name_trimmed.mp4`
    next to it. Click Save. "Show in folder" then opens File Explorer at the saved file.
+5. To rename, type another name in the box next to "Overwrite?" before saving. Ticked, the
+   original is deleted; unticked, it's kept. Without a trim the file is only renamed or
+   copied, so it loses no quality.
+6. The bin icon at the top right deletes the open file for good (it asks first, and doesn't
+   use the Recycle Bin), then opens the next clip in the list.
+
+Drag the window to the top of the screen to maximize it, or to a side for half the screen.
 
 Keys: Space (or click the video) play/pause, Left/Right 0.05 seconds, Shift+Left/Right one second,
 I / O set start / end, S split, Del cut section, Ctrl+Z / Ctrl+Y undo / redo,
