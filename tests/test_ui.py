@@ -24,6 +24,32 @@ def wait(ms):
     loop = QEventLoop(); QTimer.singleShot(ms, loop.quit); loop.exec()
 
 
+class LagPlayer:
+    """Like the real player, it keeps reporting the old position for a moment after a seek."""
+    LAG = 0.12
+
+    def __init__(self, pos=0.0, end=60.0):
+        self.end, self.playing, self.loaded_at, self.unloaded = end, False, None, False
+        self._pos, self._at, self._pending = pos, time.monotonic(), None
+
+    def _advance(self):
+        now = time.monotonic()
+        if self.playing:
+            self._pos = min(self._pos + now - self._at, self.end)
+        self._at = now
+        if self._pending and now >= self._pending[1]:
+            self._pos, self._pending = self._pending[0], None
+
+    def position(self): self._advance(); return self._pos
+    def seek(self, t, exact=True): self._advance(); self._pending = (t, time.monotonic() + self.LAG); return True
+    def set_playing(self, v): self._advance(); self.playing = v
+    def load(self, path, at=0.0): self.__init__(0.0, self.end); self.loaded_at = at; self.seek(at)
+    def unload(self): self.playing, self.unloaded = False, True
+    def set_volume(self, v): pass
+    def set_mute(self, m): pass
+    def shutdown(self): pass
+
+
 def main():
     shots = Path(tempfile.gettempdir()) / "trimmy-shots"; shots.mkdir(parents=True, exist_ok=True)
     app = QApplication([])
@@ -188,6 +214,55 @@ def main():
         ed.toggle_mute()
         w.grab().save(str(shots / "editor_volume.png"))
         ed.player = None
+
+        # the playhead keeps its place while the player is still catching up with a seek
+        state, seen = ed._state(), []
+        real_set = ed.timeline.set_playhead
+        def record(t):
+            seen.append(t); real_set(t)
+        ed.timeline.set_playhead = record
+        backwards = lambda: any(b < a - 1e-3 for a, b in zip(seen, seen[1:]))
+        ed.edit.reset(); ed.cuts = []; ed._refresh()
+        ed.player = LagPlayer(10)
+        ed._seek(10, True); wait(200); seen.clear()
+        for _ in range(20):
+            ed.step(True); wait(30)
+        wait(250)
+        check("20 quick steps move exactly one second", abs(ed._playhead - 11) < 1e-6 and not backwards())
+        ed._seek(10, True); wait(200); seen.clear()
+        for _ in range(5):
+            ed.nudge(1.0); wait(60)
+        wait(250)
+        check("5 quick one-second jumps move 5 seconds", abs(ed._playhead - 15) < 1e-6 and not backwards())
+        ed.toggle_play(); wait(200); seen.clear()
+        ed.nudge(1.0); wait(60); ed.nudge(1.0); wait(400)
+        check("jumping ahead while playing never goes backwards",
+              ed._playhead > 17 and not backwards())
+        ed.toggle_play(); wait(100)
+        check("pausing leaves the playhead where the player stopped",
+              not ed.player.playing and abs(ed._playhead - ed.player.position()) < 1e-6)
+        ed.edit.remove(20, 30); ed._refresh(); ed._seek(19.8, True); wait(200); seen.clear()
+        ed.toggle_play(); wait(700); ed.toggle_play()
+        check("the preview jumps over a cut once", ed._playhead > 30 and not backwards()
+              and not any(20.1 < t < 30 for t in seen))
+        ed.edit.reset(); ed.edit.set_out(40); ed._refresh(); ed._seek(40, True); wait(200)
+        ed.toggle_play(); wait(400)
+        check("play at the end starts over", ed.player.playing and 0 < ed._playhead < 2)
+        ed._seek(39.8, True); wait(700)
+        check("playback stops at the end of the kept part",
+              not ed.player.playing and abs(ed._playhead - 40) < 1e-6)
+        # a cancelled save that had to close the file opens it again at the same place
+        ed._seek(25, True); wait(200)
+        ed.overwrite.setChecked(True); ed.save(); ed._cancel_export()
+        for _ in range(100):
+            wait(50)
+            if not ed._exporting: break
+        wait(300)
+        check("a cancelled save keeps the playhead", not ed._exporting and ed.player.loaded_at == 25
+              and ed._playhead == 25 and os.path.exists(clips[0]))
+        ed.player = None
+        ed.timeline.set_playhead = real_set
+        ed.overwrite.setChecked(False); ed._restore(state); ed._undo.clear()
 
         # log button in the title bar
         trimmy_log.setup(); trimmy_log.log.info("hello from the test")

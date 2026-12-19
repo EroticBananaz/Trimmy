@@ -21,9 +21,10 @@ class MpvPlayer:
         except Exception as e:  # noqa: BLE001
             raise PlayerUnavailable(f"The video player could not start: {e}")
 
-    def load(self, path: str):
+    def load(self, path: str, at: float = 0.0):
+        """Open a file, paused, at the given time."""
         self._mpv.pause = True
-        self._mpv.command("loadfile", path)
+        self._mpv.command("loadfile", path, "replace", -1, f"start={max(at, 0):.3f}")
 
     def unload(self):
         """Stop and release the file (needed before overwriting it on Windows)."""
@@ -60,12 +61,14 @@ class MpvPlayer:
         except Exception:  # noqa: BLE001
             pass
 
-    def seek(self, t: float, exact: bool = True):
+    def seek(self, t: float, exact: bool = True) -> bool:
+        """False if mpv refused, which it does until the file has loaded."""
         flags = "absolute+exact" if exact else "absolute+keyframes"
         try:
             self._mpv.command("seek", f"{max(t, 0):.3f}", flags)
+            return True
         except Exception:  # noqa: BLE001
-            pass
+            return False
 
     def step(self, forward: bool):
         try:

@@ -20,6 +20,9 @@ from . import icons, theme
 from .timeline import Timeline
 
 
+SEEK_TIMEOUT = 1.0      # seconds to wait for the player to reach a seek target
+
+
 class CheckBox(QCheckBox):
     """A checkbox drawn in the app's own style."""
 
@@ -108,7 +111,7 @@ class EditorView(QWidget):
         self._undo: list = []
         self._redo: list = []
         self._playhead = 0.0
-        self._skip_until = 0.0
+        self._reset_sync()
         self._exporting = False
         self._thread: _ExportThread | None = None
         self._exporter: Exporter | None = None
@@ -321,6 +324,7 @@ class EditorView(QWidget):
         self.edit = EditList(self.info.duration)
         self.cuts, self._undo, self._redo = [], [], []
         self._playhead = 0.0
+        self._reset_sync()
         self._refresh()
 
         if self.player is None:
@@ -463,6 +467,40 @@ class EditorView(QWidget):
         self.time_lbl.setText(f"{fmt_time(self._playhead, ms=True)}  /  {fmt_time(self.edit.duration)}")
 
     # ---- playback ------------------------------------------------------
+    # Seeks take the player a moment, and until then it still reports the old
+    # position. So while paused the playhead is the editor's own, and while playing
+    # the player's position only counts once it has reached the last seek target.
+    def _reset_sync(self):
+        self._target: float | None = None    # where the last seek goes, until it gets there
+        self._target_at = 0.0                # when that seek was sent
+        self._unsent = False                 # the player refused the seek (file still loading)
+        self._was_playing = False
+
+    def _arrived(self, t: float) -> bool:
+        if self._target is not None and not -0.1 <= t - self._target <= 0.5 \
+                and time.monotonic() - self._target_at < SEEK_TIMEOUT:
+            return False
+        self._target = None
+        return True
+
+    def _show_playhead(self, t: float):
+        self._playhead = t
+        self.timeline.set_playhead(t)
+        self._update_time()
+
+    def _stopped(self):
+        """Playback has just stopped: put the playhead where the player stopped."""
+        if self._was_playing:
+            self._was_playing = False
+            t = self.player.position()
+            if t is not None and self._arrived(t):
+                self._show_playhead(t)
+
+    def _pause(self):
+        self.player.set_playing(False)
+        self._stopped()
+        self._set_play_icon(False)
+
     def toggle_play(self):
         if not self.player or self._exporting:
             return
@@ -472,14 +510,14 @@ class EditorView(QWidget):
                            self.edit.kept[0].start)
                 self._seek(nxt, True)
             self.player.set_playing(True)
+            self._was_playing = True
+            self._set_play_icon(True)
         else:
-            self.player.set_playing(False)
-        self._set_play_icon(self.player.playing)
+            self._pause()
 
     def step(self, forward: bool):
         if self.player and not self._exporting:
-            self.player.set_playing(False)
-            self._set_play_icon(False)
+            self._pause()
             self._seek(min(max(self._playhead + (0.05 if forward else -0.05), 0), self.edit.duration), True)
 
     def nudge(self, seconds: float):
@@ -488,11 +526,10 @@ class EditorView(QWidget):
         self._seek(min(max(self._playhead + seconds, 0), self.edit.duration), True)
 
     def _seek(self, t: float, exact: bool):
-        self._playhead = t
-        self.timeline.set_playhead(t)
-        self._update_time()
+        self._show_playhead(t)
         if self.player:
-            self.player.seek(t, exact)
+            self._target, self._target_at = t, time.monotonic()
+            self._unsent = self.player.seek(t, exact) is False
 
     def _on_seek(self, t: float, final: bool):
         if not self._exporting:
@@ -504,24 +541,29 @@ class EditorView(QWidget):
         t = self.player.position()
         if t is None:
             return
+        if self._unsent:
+            self._seek(self._playhead, True)
         playing = self.player.playing
-        if playing and self.edit.kept and time.monotonic() > self._skip_until \
-                and not self.edit.is_kept(t):
-            nxt = next((r.start for r in self.edit.kept if r.start > t), None)
-            if nxt is None:                       # ran past the last kept section
-                self.player.set_playing(False)
-                self._set_play_icon(False)
-                self._seek(self.edit.kept[-1].end, True)
-                return
-            self._skip_until = time.monotonic() + 0.4   # preview skips cut sections
-            self.player.seek(nxt, True)
-            t = nxt
-        if abs(t - self._playhead) > 1e-3:
-            self._playhead = t
-            self.timeline.set_playhead(t)
-            self._update_time()
         if self._play_icon_stale(playing):
             self._set_play_icon(playing)
+        if not playing:
+            self._stopped()                       # the player stops itself at the end of the file
+            return
+        self._was_playing = True
+        if not self._arrived(t):
+            return
+        if self.edit.kept and not self.edit.is_kept(t):
+            nxt = next((r.start for r in self.edit.kept if r.start > t), None)
+            if nxt is None:                       # ran past the last kept section
+                self._pause()
+                self._seek(self.edit.kept[-1].end, True)
+                return
+            # preview skips cut sections; a seek can land a hair early, so don't repeat it
+            if nxt - t > 0.1:
+                self._seek(nxt, True)
+                return
+        if abs(t - self._playhead) > 1e-3:
+            self._show_playhead(t)
 
     def _play_icon_stale(self, playing: bool) -> bool:
         stale = getattr(self, "_shown_playing", None) != playing
@@ -540,7 +582,7 @@ class EditorView(QWidget):
             self.settings.overwrite = overwrite
             self.settings.save()
         if self.player:
-            self.player.set_playing(False)
+            self._pause()
             if overwrite:
                 self.player.unload()     # release the file so it can be replaced
         self._set_exporting(True)
@@ -581,8 +623,8 @@ class EditorView(QWidget):
 
     def _restore_player(self):
         if self.player and Path(self.path).exists():
-            self.player.load(self.path)
-            QTimer.singleShot(300, lambda: self.player and self.player.seek(self._playhead, True))
+            self._reset_sync()
+            self.player.load(self.path, at=self._playhead)
 
     def _export_failed(self, msg: str):
         self._set_exporting(False)
