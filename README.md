@@ -19,7 +19,7 @@ save. Saving is fast on an NVIDIA GPU, and every cut lands exactly where you put
 - **Fast GPU encoding** with NVENC, with an automatic fallback to the CPU if there's no NVIDIA GPU.
 - **Quick clip list**: the newest clips in your folder, with thumbnails and an "added today" count.
 - **"Edit with Trimmy"** in File Explorer's right-click menu, and drag-and-drop onto the window.
-- **Left-hand keyboard shortcuts**, so the other hand stays on the mouse.
+- **Left-hand keyboard shortcuts**.
 - **Full undo and redo.**
 
 ![The Trimmy clip list: the newest clips in a folder, with thumbnails, size, date, resolution and length](assets/screenshot-clips.png)
