@@ -10,7 +10,13 @@ A quick, simple video trimmer for Windows.
 
 ![The Trimmy editor: a clip trimmed at both ends, with a section cut out of the middle](assets/screenshot-editor.png)
 
-Trimmy is for the everyday job of cutting a clip down to the part you want: a game
+This app was inspired by a personal annoyance when clipping stuff in video games.
+
+Problem: It's impossible to clip something and have it be the perfect length. 99% of the time there will always be irrelevant content that I don't want included. I use OBS' "Replay Buffer" and typically set it to ~30 seconds and find that most of the time the relevant content is only a few seconds long, or maybe even 15-20 seconds with chunks of nothing on either end.
+
+Most of the time I would just use FFMPEG CLI to make "quick" trim, but this was tedious as I had to first open the video, decide on timestamps, then go back to the terminal and run the command. I thought of using other video editors but I didn't need or want to have to use an app that only a tiny portion of its capabilities were used for what I wanted done. Trimmy is for the everyday job of cutting a clip down to the part you want: a game
+
+
 recording, a phone video, a screen capture. Open the clip, drag the start and end, cut out
 any boring bits in the middle, and save. It re-encodes on your NVIDIA GPU when it can, so
 saving is fast, and every cut lands exactly where you put it, not on the nearest keyframe.
