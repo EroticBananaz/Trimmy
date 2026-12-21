@@ -17,5 +17,8 @@ venv/
 Thumbs.db
 desktop.ini
 
-# Claude Code local settings
-.claude/settings.local.json
+# Local working notes and Claude Code files, kept on this PC only
+.claude/
+CLAUDE.md
+handoff.md
+testing.md
