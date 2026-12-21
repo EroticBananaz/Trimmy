@@ -1,6 +1,7 @@
 """Export: re-encode the kept parts of a clip with ffmpeg.
 
-- Video is re-encoded (NVENC on the GPU when available, else x264).
+- Video is re-encoded (NVENC on the GPU when available, else x264). If the GPU
+  refuses a clip (e.g. wider than 4096 pixels), it is saved with x264 instead.
 - Single kept range -> audio is copied untouched.
 - .webm clips are saved as .mp4 (WebM can't hold H.264), always as a copy,
   with the audio re-encoded.
@@ -50,11 +51,16 @@ TEMP_MARK = ".trimmy-tmp"       # clip.mp4 is encoded to clip.trimmy-tmp.mp4 fir
 
 
 # ---------------------------------------------------------------- helpers
-def choose_encoder(settings: Settings, ffmpeg: str) -> str:
+NVENC_MAX_SIDE = 4096     # NVIDIA's H.264 encoder refuses wider or taller video
+
+
+def choose_encoder(settings: Settings, ffmpeg: str, info: MediaInfo | None = None) -> str:
     if settings.encoder == "nvenc":
         return "nvenc"
     if settings.encoder == "x264":
         return "x264"
+    if info and max(info.width, info.height) > NVENC_MAX_SIDE:
+        return "x264"         # e.g. a 5120x1440 super-ultrawide clip
     return "nvenc" if nvenc_works(ffmpeg) else "x264"
 
 
@@ -214,7 +220,7 @@ class Exporter:
         ffmpeg = find_ffmpeg()
         if not ffmpeg:
             raise ExportError("ffmpeg was not found on PATH.")
-        encoder = choose_encoder(settings, ffmpeg)
+        encoder = choose_encoder(settings, ffmpeg, info)
         if self._cancel.is_set():       # cancelled while the encoder was being checked
             raise ExportCancelled()
 
@@ -224,39 +230,24 @@ class Exporter:
         else:
             dst = final or unique_copy_path(src)
 
-        cmd = build_command(ffmpeg, src, dst, edit, info, settings, encoder)
-        log.info("Export (%s, %s): %s", encoder, "overwrite" if overwrite else "copy",
-                 subprocess.list2cmdline(cmd))
-        total = max(edit.kept_duration, 0.001)
-        stderr_lines: list[str] = []
+        def encode(enc: str) -> tuple[int, list[str]]:
+            cmd = build_command(ffmpeg, src, dst, edit, info, settings, enc)
+            log.info("Export (%s, %s): %s", enc, "overwrite" if overwrite else "copy",
+                     subprocess.list2cmdline(cmd))
+            return self._encode(cmd, max(edit.kept_duration, 0.001), on_progress)
 
         try:
-            self._proc = subprocess.Popen(
-                cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-                encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
-            if self._cancel.is_set():   # cancel() ran just before ffmpeg existed
-                self._proc.terminate()
-            # Drain stderr on a thread so ffmpeg never blocks on a full pipe.
-            t = threading.Thread(
-                target=lambda: stderr_lines.extend(self._proc.stderr), daemon=True)
-            t.start()
-            for line in self._proc.stdout:
-                if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
-                    try:
-                        secs = int(line.split("=", 1)[1]) / 1_000_000
-                    except ValueError:
-                        continue
+            code, errors = encode(encoder)
+            if code != 0 and encoder == "nvenc":
+                forget_nvenc()          # the GPU may have gone away; check again next save
+                if settings.encoder == "auto":
+                    # The GPU refused this clip: save it on the CPU instead.
+                    log.warning("NVENC failed, trying x264:\n%s", "".join(errors[-15:]))
                     if on_progress:
-                        on_progress(min(secs / total, 1.0))
-            self._proc.wait()
-            t.join(timeout=2)
-
-            if self._cancel.is_set():
-                raise ExportCancelled()
-            if self._proc.returncode != 0:
-                if encoder == "nvenc":
-                    forget_nvenc()      # the GPU may have gone away; check again next save
-                raise ExportError("ffmpeg failed:\n" + "".join(stderr_lines[-15:]))
+                        on_progress(0.0)
+                    code, errors = encode("x264")
+            if code != 0:
+                raise ExportError("ffmpeg failed:\n" + "".join(errors[-15:]))
             if not Path(dst).exists() or Path(dst).stat().st_size == 0:
                 raise ExportError("ffmpeg finished but produced no file.")
         except BaseException:
@@ -300,6 +291,31 @@ class Exporter:
                 os.rename(src, final)
             return ExportResult(final or src, True)
         return ExportResult(dst, False)
+
+    def _encode(self, cmd: list[str], total: float, on_progress) -> tuple[int, list[str]]:
+        """Run one ffmpeg command. Returns its exit code and its error output."""
+        stderr_lines: list[str] = []
+        proc = self._proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
+            text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+        if self._cancel.is_set():       # cancel() ran just before ffmpeg existed
+            proc.terminate()
+        # Drain stderr on a thread so ffmpeg never blocks on a full pipe.
+        t = threading.Thread(target=lambda: stderr_lines.extend(proc.stderr), daemon=True)
+        t.start()
+        for line in proc.stdout:
+            if line.startswith("out_time_us=") or line.startswith("out_time_ms="):
+                try:
+                    secs = int(line.split("=", 1)[1]) / 1_000_000
+                except ValueError:
+                    continue
+                if on_progress:
+                    on_progress(min(secs / total, 1.0))
+        proc.wait()
+        t.join(timeout=2)
+        if self._cancel.is_set():
+            raise ExportCancelled()
+        return proc.returncode, stderr_lines
 
     def _rename_only(self, src: str, final: str, overwrite: bool, on_progress) -> ExportResult:
         """Nothing was trimmed: rename the file, or copy it as it is."""

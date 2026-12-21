@@ -4,10 +4,11 @@ Uses the x264 encoder so it works on any machine (including without a GPU)."""
 import json, os, subprocess, sys, tempfile, time
 from pathlib import Path
 
-from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_command, clean_stem,
-                             remove_stale_temp_files, unique_copy_path)
+from trimmy import exporter
+from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_command, choose_encoder,
+                             clean_stem, remove_stale_temp_files, unique_copy_path)
 from trimmy.models import EditList, Range
-from trimmy.probe import probe
+from trimmy.probe import MediaInfo, probe
 from trimmy.settings import Settings
 from trimmy import tools
 
@@ -310,6 +311,37 @@ def main():
               and abs(probe(webm).duration - 10) < 0.3)
         check("webm export leaves no temp file",
               not any("trimmy-tmp" in n for n in os.listdir(d)))
+
+        # --- the GPU refuses a clip: auto falls back to the CPU, forced NVENC doesn't
+        wide = MediaInfo(10, 5120, 1440, 60, 20_000_000, 1)
+        check("auto uses the CPU for clips wider than 4096",
+              choose_encoder(Settings(encoder="auto"), "ffmpeg", wide) == "x264"
+              and choose_encoder(Settings(encoder="nvenc"), "ffmpeg", wide) == "nvenc")
+        real_args, real_works = exporter._video_args, exporter.nvenc_works
+        def broken_gpu(enc, *a):
+            if enc == "nvenc":                # an option ffmpeg rejects, like a refusing GPU
+                return ["-c:v", "libx264", "-preset", "no-such-preset"]
+            return real_args(enc, *a)
+        exporter._video_args, exporter.nvenc_works = broken_gpu, lambda *a: True
+        try:
+            src = os.path.join(d, "gpu.mp4")
+            make_clip(src)
+            info = probe(src)
+            e = EditList(info.duration); e.keep_only(2, 7)
+            prog = []
+            res9 = Exporter().run(src, e, info, Settings(encoder="auto"), overwrite=False,
+                                  on_progress=prog.append)
+            check("a refused GPU encode is saved on the CPU instead",
+                  abs(probe(res9.output_path).duration - 5) < 0.3 and prog[-1] == 1.0)
+            before = set(os.listdir(d))
+            try:
+                Exporter().run(src, e, info, Settings(encoder="nvenc"), overwrite=False)
+                check("forced NVENC that fails is reported", False)
+            except ExportError:
+                check("forced NVENC that fails is reported", True)
+            check("a failed encode leaves nothing behind", set(os.listdir(d)) == before)
+        finally:
+            exporter._video_args, exporter.nvenc_works = real_args, real_works
 
     settings_checks()
     nvenc_checks()
