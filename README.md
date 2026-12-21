@@ -1,6 +1,14 @@
 # Trimmy
 
+> [!NOTE]
+> **This app is 100% vibe coded.** Every line of code, every test and every doc here was
+> written by [Claude Code](https://claude.com/claude-code), Anthropic's AI coding agent,
+> using **Claude Opus 5.5**. I described what I wanted, tried each change and made the
+> decisions; Claude did all of the writing.
+
 A quick, simple video trimmer for Windows.
+
+![The Trimmy editor: a clip trimmed at both ends, with a section cut out of the middle](assets/screenshot-editor.png)
 
 Trimmy is for the everyday job of cutting a clip down to the part you want: a game
 recording, a phone video, a screen capture. Open the clip, drag the start and end, cut out
@@ -16,6 +24,8 @@ saving is fast, and every cut lands exactly where you put it, not on the nearest
 - **"Edit with Trimmy"** in File Explorer's right-click menu, and drag-and-drop onto the window.
 - **Left-hand keyboard shortcuts**, so the other hand stays on the mouse.
 - **Full undo and redo.**
+
+![The Trimmy clip list: the newest clips in a folder, with thumbnails, size, date, resolution and length](assets/screenshot-clips.png)
 
 ## What you need
 
