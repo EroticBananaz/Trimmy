@@ -1,61 +1,176 @@
 # Trimmy
 
-A quick, simple video trimmer for Windows. Personal use.
+A quick, simple video trimmer for Windows.
 
-## Run it
-Double-click `Trimmy.pyw`  (or run `python -m trimmy`).
-Keep `libmpv-2.dll` in this folder (or anywhere on your PATH).
+Trimmy is for the everyday job of cutting a clip down to the part you want: a game
+recording, a phone video, a screen capture. Open the clip, drag the start and end, cut out
+any boring bits in the middle, and save. It re-encodes on your NVIDIA GPU when it can, so
+saving is fast, and every cut lands exactly where you put it, not on the nearest keyframe.
 
-## Launcher shortcut
-Run `Create Shortcut.bat` once. It puts a Trimmy shortcut (green scissors icon) on your
-Desktop and in the Start menu. Right-click it to pin to the taskbar or Start.
-If you ever move this folder, run it again.
+- **Trim the start and end** by dragging the handles or with one key at the playhead.
+- **Cut sections out of the middle.** Split at the playhead, then cut or restore any section.
+- **Save a copy or overwrite the original**, and rename the file at the same time.
+- **Keeps every audio track** (game audio, mic, and so on).
+- **Fast GPU encoding** with NVENC, with an automatic fallback to the CPU if there's no NVIDIA GPU.
+- **Quick clip list**: the newest clips in your folder, with thumbnails and an "added today" count.
+- **"Edit with Trimmy"** in File Explorer's right-click menu, and drag-and-drop onto the window.
+- **Left-hand keyboard shortcuts**, so the other hand stays on the mouse.
+- **Full undo and redo.**
 
-## Right-click "Edit with Trimmy"
-Run `powershell -ExecutionPolicy Bypass -File context_menu.ps1` once. Video files in
-File Explorer then get an "Edit with Trimmy" option that opens the clip straight in the
-editor. If you move this folder, run it again. To take it out, add `-Remove`.
+## What you need
 
-## Using it
-1. Pick your clips folder (it remembers it). Click a clip, or drop any video on the window.
-2. Drag the green end handles to trim the start and end, or press Q / E (or I / O) at the playhead.
-3. Optional middle cut: press S to split at the playhead, then double-click a section
-   (or press X or Delete) to cut it out. Do it again to bring it back.
-4. Tick "Overwrite?" to replace the original, or leave it off to save `name_trimmed.mp4`
-   next to it. Click Save. "Show in folder" then opens File Explorer at the saved file.
-5. To rename, type another name in the box next to "Overwrite?" before saving. Ticked, the
-   original is deleted; unticked, it's kept. Without a trim the file is only renamed or
-   copied, so it loses no quality.
-6. The bin icon at the top right deletes the open file for good (it asks first, and doesn't
-   use the Recycle Bin), then opens the next clip in the list.
+| | |
+| --- | --- |
+| Windows 10 or 11 | Trimmy is Windows-only. |
+| [Python](https://www.python.org/downloads/) 3.10 or newer | When installing, tick **"Add python.exe to PATH"**. |
+| [ffmpeg](https://ffmpeg.org/download.html) (with ffprobe) | Does the actual cutting and encoding. Must be on your PATH. |
+| `libmpv-2.dll` | The video player inside Trimmy. Goes in the Trimmy folder. |
+| An NVIDIA GPU (optional) | For fast saving. Without one, Trimmy uses the CPU, which is slower. |
 
-Drag the window to the top of the screen to maximize it, or to a side for half the screen.
+## Install
 
-Keys, all within reach of the left hand:
+1. **Get Trimmy.** Click the green **Code** button on this page, choose **Download ZIP**,
+   and unzip it somewhere permanent (for example `C:\Apps\Trimmy`). Or, with git:
+   `git clone` this repository.
+
+2. **Install ffmpeg.** The easiest way is to open a terminal (PowerShell) and run:
+
+       winget install Gyan.FFmpeg
+
+   Close and reopen the terminal afterwards so it sees the new PATH. You can also download
+   a build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and add its `bin` folder to
+   your PATH yourself.
+
+3. **Get libmpv.** Download the latest `mpv-dev-x86_64-....7z` from
+   [mpv-winbuild-cmake releases](https://github.com/shinchiro/mpv-winbuild-cmake/releases),
+   open it with [7-Zip](https://www.7-zip.org/), and copy **`libmpv-2.dll`** into the
+   Trimmy folder, next to `Trimmy.pyw`. (It's over 100 MB, which is why it isn't included here.)
+
+4. **Install the Python packages.** In a terminal opened in the Trimmy folder:
+
+       pip install -r requirements.txt
+
+5. **Check everything is in place:**
+
+       python check_setup.py
+
+   Every line should say `[ OK ]`. A `[WARN]` for NVENC only means saving will use the CPU.
+   For any `[FAIL]` line, the hint under it says what's missing.
+
+## Start it
+
+Double-click **`Trimmy.pyw`**, or run `python -m trimmy` in the Trimmy folder.
+
+Optional extras, each run once:
+
+- **Shortcut:** double-click **`Create Shortcut.bat`**. It puts a Trimmy shortcut on your
+  Desktop and in the Start menu, which you can then pin to the taskbar.
+- **Right-click menu:** run
+  `powershell -ExecutionPolicy Bypass -File context_menu.ps1`. Video files in File Explorer
+  then get **"Edit with Trimmy"**, which opens the clip straight in the editor. To take it
+  out again, run the same command with `-Remove` on the end.
+
+If you move the Trimmy folder later, run these again so they point to the new place.
+
+## How to use it
+
+1. **Pick a clip.** Choose your clips folder at the top (Trimmy remembers it) and click a
+   clip. You can also drop any video onto the window, or use "Edit with Trimmy".
+2. **Trim the start and end.** Drag the green handles on the timeline, or move the playhead
+   and press **Q** (start) or **E** (end).
+3. **Cut out the middle (optional).** Press **S** to split at the playhead. Then
+   double-click a section, or press **X**, to cut it out. Do the same again to bring it back.
+   Cut sections show as stripes.
+4. **Choose how to save.**
+   - **Overwrite?** unticked saves a copy next to the original, called `name_trimmed.mp4`.
+   - **Overwrite?** ticked replaces the original. There is no backup, so be sure.
+   - To rename the file, type a new name in the box before saving. With Overwrite ticked
+     the original is removed; unticked, it's kept. If you only rename and don't trim
+     anything, the file is renamed or copied as it is, with no loss of quality.
+5. **Save** with the Save button or **Ctrl+S**. When it's done, **Show in folder** opens
+   File Explorer at the new file.
+
+The bin icon at the top right deletes the open clip for good (it asks first and doesn't use
+the Recycle Bin), then opens the next clip in the list.
+
+Drag the window to the top of the screen to maximize it, or to a side to fill half the screen.
+
+### Keys
 
 | Key | Does | Also |
 | --- | --- | --- |
 | Space | play / pause | click the video |
-| A / D | back / forward 0.05 seconds | Left / Right |
-| Shift+A / Shift+D | back / forward 0.5 seconds | Shift+Left / Right |
-| Q / E | set start / end at the playhead | I / O |
+| A / D | step back / forward 0.05 seconds | Left / Right |
+| Shift+A / Shift+D | step back / forward 0.5 seconds | Shift+Left / Right |
+| Q / E | set the start / end at the playhead | I / O |
 | S | split at the playhead | |
-| Shift+S | remove all splits; cut sections come back, the start / end trim stays | |
-| X | cut the section, or bring it back | Delete |
+| Shift+S | remove all splits (cut sections come back; the start/end trim stays) | |
+| X | cut the section under the playhead, or bring it back | Delete |
 | Ctrl+Z / Ctrl+Shift+Z | undo / redo | Ctrl+Y |
 | Ctrl+S | save | |
-| Esc | back to the list | |
+| Esc | back to the clip list | |
+| M | mute | |
+| Up / Down | volume | |
 
-M mutes, Up / Down change the volume.
+## Good to know
 
-## Checks
-    python check_setup.py            # is this PC ready?
-    python -m tests.test_engine      # export engine tests
+- **Video is always re-encoded** to H.264, so cuts are frame-accurate. The quality target is
+  a little above the original's bitrate, so the result looks the same as the source.
+- **Audio:** with a plain start/end trim, the audio is copied untouched. With middle cuts,
+  it's re-encoded to AAC (256 kb/s) so the joins are clean.
+- **`.webm` clips** are saved as `.mp4` (WebM can't hold H.264), always as a copy.
+- **Overwriting is safe against crashes:** Trimmy writes a temporary file first and only
+  replaces the original once the save has fully worked.
+
+## Settings
+
+Most settings are remembered as you use the app (folder, window size, volume, the Overwrite
+box). A few more can only be changed in the settings file:
+
+    %APPDATA%\Trimmy\settings.json
+
+Paste that path into File Explorer's address bar to find it. Close Trimmy before editing it,
+or it will write its own values back when it closes. If a value can't be used, Trimmy
+ignores it and uses the default.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `encoder` | `"auto"` | `"auto"` uses the NVIDIA GPU if it works and the CPU if not. `"nvenc"` forces the GPU, `"x264"` forces the CPU. |
+| `bitrate_factor` | `1.15` | Quality of saved clips, as a multiple of the original's bitrate (0.1 to 10). Higher means better quality and bigger files. |
+| `accent_color` | `"#22c55e"` | The app's highlight colour, as a hex colour. |
+| `max_recent` | `25` | How many of the newest clips the list shows. |
+| `video_extensions` | `.mp4 .mkv .mov .webm .avi` | Which file types the clip list shows. |
+
+The right-click menu covers `.mp4 .mkv .mov .webm .avi`. To change that, edit the
+`$extensions` line in `context_menu.ps1` and run it again.
+
+## Troubleshooting
+
+- **Run `python check_setup.py` first.** It finds most setup problems.
+- **The log:** the log button in the title bar opens Trimmy's log, which records what it did
+  and any errors. The file itself is `%APPDATA%\Trimmy\trimmy.log`.
+- **Saving is slow:** check that `check_setup.py` shows NVENC as `[ OK ]`. Without an NVIDIA
+  GPU, saving uses the CPU.
+- **"ffmpeg not found":** ffmpeg isn't on your PATH. Reinstall it as in step 2 and reopen the
+  terminal, or sign out and back in.
+
+## For developers
+
+    python -m tests.test_engine      # edit model and export tests
     python -m tests.test_ui          # screen tests (no video player needed)
 
-## Layout
-    trimmy/models.py    what's kept (list of ranges; handles, middle cuts, undo-ready)
-    trimmy/exporter.py  ffmpeg re-encode, Overwrite? logic, all audio tracks
-    trimmy/player.py    libmpv preview
-    trimmy/ui/          theme, icons, title bar, timeline, picker, editor, window
-    trimmy/settings.py  settings file (%APPDATA%\Trimmy\settings.json)
+| Path | What's in it |
+| --- | --- |
+| `trimmy/models.py` | What's kept: a list of time ranges (handles, middle cuts, undo) |
+| `trimmy/exporter.py` | ffmpeg export, GPU detection, overwrite and rename |
+| `trimmy/player.py` | libmpv preview |
+| `trimmy/probe.py` | Reads a clip's length, size, frame rate and tracks with ffprobe |
+| `trimmy/settings.py` | The settings file |
+| `trimmy/ui/` | Window, clip list, editor, timeline, theme |
+
+Built with [PySide6](https://doc.qt.io/qtforpython/) (Qt), [python-mpv](https://github.com/jaseg/python-mpv)
+and [ffmpeg](https://ffmpeg.org/).
+
+## License
+
+[MIT](LICENSE): free to use, change, share and build on, including in other projects.
