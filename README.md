@@ -10,13 +10,7 @@ A quick, simple video trimmer for Windows.
 
 ![The Trimmy editor: a clip trimmed at both ends, with a section cut out of the middle](assets/screenshot-editor.png)
 
-This app was inspired by a personal annoyance when clipping stuff in video games.
-
-Problem: It's impossible to clip something and have it be the perfect length. 99% of the time there will always be irrelevant content that I don't want included. I use OBS' "Replay Buffer" and typically set it to ~30 seconds and find that most of the time the relevant content is only a few seconds long, or maybe even 15-20 seconds with chunks of nothing on either end.
-
-Most of the time I would just use FFMPEG CLI to make "quick" trim, but this was tedious as I had to first open the video, decide on timestamps, then go back to the terminal and run the command. I thought of using other video editors but I didn't need or want to have to use an app that only a tiny portion of its capabilities were used for what I wanted done. Trimmy is for the everyday job of cutting a clip down to the part you want: a game
-
-
+Trimmy is for the everyday job of cutting a clip down to the part you want: a game
 recording, a phone video, a screen capture. Open the clip, drag the start and end, cut out
 any boring bits in the middle, and save. It re-encodes on your NVIDIA GPU when it can, so
 saving is fast, and every cut lands exactly where you put it, not on the nearest keyframe.
@@ -32,6 +26,19 @@ saving is fast, and every cut lands exactly where you put it, not on the nearest
 - **Full undo and redo.**
 
 ![The Trimmy clip list: the newest clips in a folder, with thumbnails, size, date, resolution and length](assets/screenshot-clips.png)
+
+## Why I made it
+
+Trimmy came out of an annoyance I kept running into while clipping games.
+
+A clip is almost never the right length. I use OBS's Replay Buffer, set to about 30
+seconds, and the part I actually want is usually only a few seconds long, or 15 to 20
+seconds at most, with stretches of nothing on either end.
+
+My "quick" fix was to trim with ffmpeg on the command line, but it wasn't quick: open the
+video, work out the timestamps, go back to the terminal, type the command. A full video
+editor felt like overkill when I'd only ever use a tiny part of it. So I made something
+that does just this one job: open the clip, cut it down, save.
 
 ## What you need
 
