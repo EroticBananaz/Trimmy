@@ -17,7 +17,8 @@ save. Saving is fast on an NVIDIA GPU, and every cut lands exactly where you put
 - **Save a copy or overwrite the original**, and rename the file at the same time.
 - **Keeps every audio track** (game audio, mic, and so on).
 - **Fast GPU encoding** with NVENC, with an automatic fallback to the CPU if there's no NVIDIA GPU.
-- **Quick clip list**: the newest clips in your folder, with thumbnails and an "added today" count.
+- **Quick clip list**: the newest 10, 25, 50 or 100 clips in your folder, with thumbnails,
+  an "added today" count and a green line where today's clips end.
 - **"Edit with Trimmy"** in File Explorer's right-click menu, and drag-and-drop onto the window.
 - **Left-hand keyboard shortcuts**.
 - **Full undo and redo.**
@@ -59,7 +60,10 @@ ffmpeg to install. It installs just for you, with no admin password, into
 
 - **Needs** Windows 10 or 11 (64-bit). An NVIDIA GPU makes saving fast; without one,
   Trimmy uses the CPU, which is slower.
-- **To update**, run the newer installer. Your settings are kept.
+- **Updates:** once a day Trimmy asks GitHub whether a newer version is out (nothing else is
+  sent). If there is one, the title bar says **Update available**; click it to open the
+  download page, then run the new installer. Your settings are kept. Clicking the version
+  number checks straight away. To turn the daily check off, see [Settings](#settings).
 - **To uninstall**, use **Settings → Apps**. Your settings stay in `%APPDATA%\Trimmy`;
   delete that folder too to remove every trace.
 
@@ -117,8 +121,8 @@ The bin icon at the top right deletes the open clip permanently, then opens the 
 
 ## Settings
 
-Most settings are remembered as you use the app (folder, window size, volume, the Overwrite
-box). A few more can only be changed in the settings file:
+Most settings are remembered as you use the app (folder, how many clips, window size, volume,
+the Overwrite box). A few more can only be changed in the settings file:
 
     %APPDATA%\Trimmy\settings.json
 
@@ -131,7 +135,8 @@ ignores it and uses the default.
 | `encoder` | `"auto"` | `"auto"` uses the NVIDIA GPU if it works and the CPU if not. `"nvenc"` forces the GPU, `"x264"` forces the CPU. |
 | `bitrate_factor` | `1.15` | Quality of saved clips, as a multiple of the original's bitrate (0.1 to 10). Higher means better quality and bigger files. |
 | `accent_color` | `"#22c55e"` | The app's highlight colour, as a hex colour. |
-| `max_recent` | `25` | How many of the newest clips the list shows. |
+| `max_recent` | `25` | How many of the newest clips the list shows. Easier to change with "newest 25 ▾" above the list. |
+| `check_updates` | `true` | `false` stops the daily check for a new version. Clicking the version number in the title bar still checks. |
 | `video_extensions` | `.mp4 .mkv .mov .webm .avi` | Which file types the clip list shows. |
 
 The right-click menu covers `.mp4 .mkv .mov .webm .avi`. When running from source, you

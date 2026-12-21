@@ -102,6 +102,20 @@ def nvenc_checks():
         tools.forget_nvenc()
 
 
+def update_checks():
+    """Comparing the version GitHub reports with this one."""
+    from trimmy.updates import is_newer, parse_version
+    check("versions are read with or without a v", parse_version("v1.3") == (1, 3)
+          and parse_version("1.3.1") == (1, 3, 1) and parse_version("beta") is None)
+    check("newer versions are spotted", is_newer("1.4", "1.3") and is_newer("v1.10", "1.9")
+          and is_newer("1.3.1", "1.3"))
+    check("the same or older versions aren't", not is_newer("1.3", "1.3")
+          and not is_newer("1.3.0", "1.3") and not is_newer("1.2", "1.3")
+          and not is_newer("", "1.3") and not is_newer("nightly", "1.3"))
+    s = Settings.load(Path(tempfile.mkdtemp()) / "none.json")
+    check("update settings default to checking", s.check_updates and s.update_checked == 0.0)
+
+
 def main():
     s = Settings(encoder="x264")
     with tempfile.TemporaryDirectory() as d:
@@ -345,6 +359,7 @@ def main():
 
     settings_checks()
     nvenc_checks()
+    update_checks()
     sys.exit(1 if check.failed else 0)
 
 

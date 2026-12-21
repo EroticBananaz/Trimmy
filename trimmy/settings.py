@@ -38,6 +38,9 @@ def _clean(name: str, v, default):
         need(v is None or is_int)
     elif name == "max_recent":
         need(is_int and v >= 1)
+    elif name == "update_checked":
+        need((is_int or isinstance(v, float)) and v >= 0)
+        return float(v)
     elif name == "video_extensions":
         need(isinstance(v, (list, tuple)) and v
              and all(isinstance(x, str) and re.fullmatch(r"\.\w+", x) for x in v))
@@ -46,7 +49,7 @@ def _clean(name: str, v, default):
         need(isinstance(v, bool))
     elif isinstance(default, int):         # win_w, win_h
         need(is_int and v >= 0)
-    else:                                  # last_folder
+    else:                                  # last_folder, update_latest
         need(isinstance(v, str))
     return v
 
@@ -66,6 +69,9 @@ class Settings:
     win_y: int | None = None
     win_maximized: bool = False
     max_recent: int = 25               # how many newest clips the picker shows
+    check_updates: bool = True         # ask GitHub once a day for a newer version
+    update_checked: float = 0.0        # when that last happened (time.time())
+    update_latest: str = ""            # the newest version it found
     video_extensions: tuple = (".mp4", ".mkv", ".mov", ".webm", ".avi")
 
     @classmethod

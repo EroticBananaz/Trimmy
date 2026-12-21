@@ -31,7 +31,7 @@ class MainWindow(QWidget):
         self._outer.setContentsMargins(GRIP, GRIP, GRIP, GRIP)
         self._outer.setSpacing(0)
         self._log_view: LogView | None = None
-        self.titlebar = TitleBar(self, settings.accent_color)
+        self.titlebar = TitleBar(self, settings)
         self.stack = QStackedWidget()
         self.picker = PickerView(settings)
         self.editor = EditorView(settings)

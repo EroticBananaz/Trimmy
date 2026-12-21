@@ -11,12 +11,13 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
 from tests.test_engine import make_clip, check
-from trimmy import log as trimmy_log
+from trimmy import log as trimmy_log, updates, __version__
 from trimmy.settings import Settings
 from trimmy.ui.mainwindow import MainWindow
 from trimmy.ui.picker import prune_thumbs, thumbs_dir
 import trimmy.ui.editor as editor_mod
 import trimmy.ui.picker as picker_mod
+import trimmy.ui.titlebar as titlebar_mod
 from trimmy.ui.theme import stylesheet
 from trimmy.probe import probe
 
@@ -66,6 +67,9 @@ class LagPlayer:
 
 def main():
     shots = Path(tempfile.gettempdir()) / "trimmy-shots"; shots.mkdir(parents=True, exist_ok=True)
+    latest, asked = [""], []                 # the update check never goes online in tests
+    updates.check = lambda on_done: (asked.append(1),
+                                     QTimer.singleShot(50, lambda: on_done(latest[0] or None)))
     app = QApplication([])
     with tempfile.TemporaryDirectory() as d:
         os.environ["APPDATA"] = d
@@ -480,10 +484,59 @@ def main():
             w2.picker.refresh()
             return w2.picker.heading.text()
         w2.picker.path_edit.setText(str(days)); saved.max_recent = 1
-        check("heading counts the clips added today", dated(noon, noon - 60, noon - 86400)
+        pk = w2.picker
+        def heading(*times):
+            dated(*times); return pk.heading_text()
+        check("heading counts the clips added today", heading(noon, noon - 60, noon - 86400)
               == "Recent clips  ·  newest 1  ·  2 added today")
-        check("heading says when none were added today",
-              dated(*[noon - 86400] * 3).endswith("none added today"))
+        check("heading leaves it out when none were added today",
+              heading(*[noon - 86400] * 3) == "Recent clips  ·  newest 1")
+        dated(noon, noon - 60, noon - 86400)          # 2 from today, but only 1 is listed
+        check("no line when today's clips go past the end of the list", pk.list_host.edge_row is None)
+
+        # choosing how many clips to show
+        pk.set_count(10)
+        check("choosing a count shows that many and remembers it", saved.max_recent == 10
+              and Settings.load().max_recent == 10 and pk.count_btn.text() == "newest 3 ▾")
+
+        # a line under the last of today's clips
+        def edge(*times):
+            dated(*times); e = pk.list_host.edge_row
+            return None if e is None else Path(e.path).name
+        check("line under the last of today's clips", edge(noon, noon - 60, noon - 86400) == "1.mp4")
+        check("no line when no clip is from today", edge(*[noon - 86400] * 3) is None)
+        check("no line when every clip is from today", edge(noon, noon - 1, noon - 2) is None)
+        dated(noon, noon - 86400, noon - 2 * 86400); wait(100)
+        w2.resize(1000, 700); w2.picker.grab().save(str(shots / "picker_today_line.png"))
+
+        # update check: the version in the title bar
+        tb = w2.titlebar
+        def check_now(found):
+            latest[0] = found; asked.clear(); tb.check_for_updates(manual=True); wait(300)
+            return tb.version_btn.text()
+        check("update check: up to date", check_now(__version__) == f"v{__version__}  ·  up to date"
+              and len(asked) == 1)
+        check("update check: offline says so", check_now("").endswith("couldn't check")
+              and saved.update_latest == __version__)
+        check("update check: a newer version is shown", check_now("99.0")
+              == f"v{__version__}  ·  Update available" and Settings.load().update_latest == "99.0")
+        opened = []
+        real_open = titlebar_mod.QDesktopServices.openUrl
+        titlebar_mod.QDesktopServices.openUrl = lambda url: opened.append(url.toString())
+        asked.clear(); tb.version_btn.click(); wait(100)
+        titlebar_mod.QDesktopServices.openUrl = real_open
+        check("clicking 'Update available' opens the download page",
+              opened == [updates.RELEASES_PAGE] and not asked)
+        tb.grab().save(str(shots / "titlebar_update.png"))
+        # at startup: at most once a day, and never when turned off
+        latest[0] = "99.0"; asked.clear()
+        wins = [MainWindow(Settings(update_checked=time.time() - 3600)),
+                MainWindow(Settings(check_updates=False)), MainWindow(Settings())]
+        wait(3500)
+        check("startup checks only if a day has passed and it's turned on", len(asked) == 1
+              and wins[2].titlebar.update_available and not wins[1].titlebar.update_available)
+        for x in wins:
+            x.close()
         w2.picker._pool.waitForDone()
         w2.close()
         for h in list(trimmy_log.log.handlers):      # release trimmy.log before cleanup
