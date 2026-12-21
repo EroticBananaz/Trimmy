@@ -43,60 +43,25 @@ Maybe I'm a tiny minority and most people don't care about this. But I clip ofte
 enjoy sharing with friends. Trimmy has cut down the time I spend fiddling with clips by a
 massive amount.
 
-## What you need
-
-| | |
-| --- | --- |
-| Windows 10 or 11 | Trimmy is Windows-only. |
-| [Python](https://www.python.org/downloads/) 3.10 or newer | When installing, tick **"Add python.exe to PATH"**. |
-| [ffmpeg](https://ffmpeg.org/download.html) (with ffprobe) | Does the actual cutting and encoding. Must be on your PATH. |
-| `libmpv-2.dll` | The video player inside Trimmy. Goes in the Trimmy folder. |
-| An NVIDIA GPU (optional) | For fast saving. Without one, Trimmy uses the CPU, which is slower. |
-
 ## Install
 
-1. **Get Trimmy.** Click the green **Code** button on this page, choose **Download ZIP**,
-   and unzip it somewhere permanent (for example `C:\Apps\Trimmy`). Or, with git:
-   `git clone` this repository.
+1. **Download `Trimmy-Setup-<version>.exe`** from the
+   [latest release](https://github.com/EroticBananaz/Trimmy/releases/latest).
+2. **Run it.** Windows will probably show a blue "Windows protected your PC" screen,
+   because Trimmy isn't signed with a paid certificate. Click **More info**, then
+   **Run anyway**.
+3. **Click through the installer.** "Edit with Trimmy" in File Explorer's right-click menu
+   is ticked by default; a desktop shortcut is optional.
 
-2. **Install ffmpeg.** The easiest way is to open a terminal (PowerShell) and run:
+Then start Trimmy from the Start menu. Everything it needs is included: no Python or
+ffmpeg to install. It installs just for you, with no admin password, into
+`%LOCALAPPDATA%\Programs\Trimmy`.
 
-       winget install Gyan.FFmpeg
-
-   Close and reopen the terminal afterwards so it sees the new PATH. You can also download
-   a build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and add its `bin` folder to
-   your PATH yourself.
-
-3. **Get libmpv.** Download the latest `mpv-dev-x86_64-....7z` from
-   [mpv-winbuild-cmake releases](https://github.com/shinchiro/mpv-winbuild-cmake/releases),
-   open it with [7-Zip](https://www.7-zip.org/), and copy **`libmpv-2.dll`** into the
-   Trimmy folder, next to `Trimmy.pyw`. (It's over 100 MB, which is why it isn't included here.)
-
-4. **Install the Python packages.** In a terminal opened in the Trimmy folder:
-
-       pip install -r requirements.txt
-
-5. **Check everything is in place:**
-
-       python check_setup.py
-
-   Every line should say `[ OK ]`. A `[WARN]` for NVENC only means saving will use the CPU.
-   For any `[FAIL]` line, the hint under it says what's missing.
-
-## Start it
-
-Double-click **`Trimmy.pyw`**, or run `python -m trimmy` in the Trimmy folder.
-
-Optional extras, each run once:
-
-- **Shortcut:** double-click **`Create Shortcut.bat`**. It puts a Trimmy shortcut on your
-  Desktop and in the Start menu, which you can then pin to the taskbar.
-- **Right-click menu:** run
-  `powershell -ExecutionPolicy Bypass -File context_menu.ps1`. Video files in File Explorer
-  then get **"Edit with Trimmy"**, which opens the clip straight in the editor. To take it
-  out again, run the same command with `-Remove` on the end.
-
-If you move the Trimmy folder later, run these again so they point to the new place.
+- **Needs** Windows 10 or 11 (64-bit). An NVIDIA GPU makes saving fast; without one,
+  Trimmy uses the CPU, which is slower.
+- **To update**, run the newer installer. Your settings are kept.
+- **To uninstall**, use **Settings → Apps**. Your settings stay in `%APPDATA%\Trimmy`;
+  delete that folder too to remove every trace.
 
 ## How to use it
 
@@ -141,6 +106,9 @@ The bin icon at the top right deletes the open clip permanently, then opens the 
 
 - **Video is always re-encoded** to H.264, so cuts are frame-accurate. The quality target is
   a little above the original's bitrate, so the result looks the same as the source.
+- **Super-ultrawide clips** (wider or taller than 4096 pixels, such as 5120×1440) are saved
+  on the CPU, because NVIDIA's H.264 encoder can't take them. If the GPU refuses any other
+  clip, Trimmy also saves it on the CPU instead.
 - **Audio:** with a plain start/end trim, the audio is copied untouched. With middle cuts,
   it's re-encoded to AAC (256 kb/s) so the joins are clean.
 - **`.webm` clips** are saved as `.mp4` (WebM can't hold H.264), always as a copy.
@@ -166,23 +134,77 @@ ignores it and uses the default.
 | `max_recent` | `25` | How many of the newest clips the list shows. |
 | `video_extensions` | `.mp4 .mkv .mov .webm .avi` | Which file types the clip list shows. |
 
-The right-click menu covers `.mp4 .mkv .mov .webm .avi`. To change that, edit the
-`$extensions` line in `context_menu.ps1` and run it again.
+The right-click menu covers `.mp4 .mkv .mov .webm .avi`. When running from source, you
+can change that in the `$extensions` line of `context_menu.ps1` (then run it again).
 
 ## Troubleshooting
 
-- **Run `python check_setup.py` first.** It finds most setup problems.
 - **The log:** the log button in the title bar opens Trimmy's log, which records what it did
   and any errors. The file itself is `%APPDATA%\Trimmy\trimmy.log`.
-- **Saving is slow:** check that `check_setup.py` shows NVENC as `[ OK ]`. Without an NVIDIA
-  GPU, saving uses the CPU.
-- **"ffmpeg not found":** ffmpeg isn't on your PATH. Reinstall it as in step 2 and reopen the
-  terminal, or sign out and back in.
+- **Saving is slow:** without an NVIDIA GPU, saving uses the CPU. The log says which one
+  each save used (`nvenc` is the GPU, `x264` the CPU).
+- **Running from source:** run `python check_setup.py` first; it finds most setup problems.
+  "ffmpeg not found" means ffmpeg isn't on your PATH: reinstall it as in step 2 and reopen
+  the terminal, or sign out and back in.
+
+## Run from source
+
+For developers, or to run Trimmy without the installer. You need:
+
+| | |
+| --- | --- |
+| Windows 10 or 11 | Trimmy is Windows-only. |
+| [Python](https://www.python.org/downloads/) 3.10 or newer | When installing, tick **"Add python.exe to PATH"**. |
+| [ffmpeg](https://ffmpeg.org/download.html) (with ffprobe) | Does the actual cutting and encoding. Must be on your PATH. |
+| `libmpv-2.dll` | The video player inside Trimmy. Goes in the Trimmy folder. |
+| An NVIDIA GPU (optional) | For fast saving. Without one, Trimmy uses the CPU, which is slower. |
+
+1. **Get Trimmy.** Click the green **Code** button on this page, choose **Download ZIP**,
+   and unzip it somewhere permanent (for example `C:\Apps\Trimmy`). Or, with git:
+   `git clone` this repository.
+
+2. **Install ffmpeg.** The easiest way is to open a terminal (PowerShell) and run:
+
+       winget install Gyan.FFmpeg
+
+   Close and reopen the terminal afterwards so it sees the new PATH. You can also download
+   a build from [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) and add its `bin` folder to
+   your PATH yourself.
+
+3. **Get libmpv.** Download the latest `mpv-dev-x86_64-....7z` from
+   [mpv-winbuild-cmake releases](https://github.com/shinchiro/mpv-winbuild-cmake/releases),
+   open it with [7-Zip](https://www.7-zip.org/), and copy **`libmpv-2.dll`** into the
+   Trimmy folder, next to `Trimmy.pyw`. (It's over 100 MB, which is why it isn't included here.)
+
+4. **Install the Python packages.** In a terminal opened in the Trimmy folder:
+
+       pip install -r requirements.txt
+
+5. **Check everything is in place:**
+
+       python check_setup.py
+
+   Every line should say `[ OK ]`. A `[WARN]` for NVENC only means saving will use the CPU.
+   For any `[FAIL]` line, the hint under it says what's missing.
+
+Then double-click **`Trimmy.pyw`**, or run `python -m trimmy` in the Trimmy folder.
+
+Optional extras, each run once:
+
+- **Shortcut:** double-click **`Create Shortcut.bat`**. It puts a Trimmy shortcut on your
+  Desktop and in the Start menu, which you can then pin to the taskbar.
+- **Right-click menu:** run
+  `powershell -ExecutionPolicy Bypass -File context_menu.ps1`. Video files in File Explorer
+  then get **"Edit with Trimmy"**, which opens the clip straight in the editor. To take it
+  out again, run the same command with `-Remove` on the end.
+
+If you move the Trimmy folder later, run these again so they point to the new place.
 
 ## For developers
 
     python -m tests.test_engine      # edit model and export tests
     python -m tests.test_ui          # screen tests (no video player needed)
+    python packaging/build.py        # the installer (see the top of that file for what it needs)
 
 | Path | What's in it |
 | --- | --- |
@@ -192,6 +214,7 @@ The right-click menu covers `.mp4 .mkv .mov .webm .avi`. To change that, edit th
 | `trimmy/probe.py` | Reads a clip's length, size, frame rate and tracks with ffprobe |
 | `trimmy/settings.py` | The settings file |
 | `trimmy/ui/` | Window, clip list, editor, timeline, theme |
+| `packaging/` | The installer: PyInstaller and Inno Setup scripts, bundled licences |
 
 Built with [PySide6](https://doc.qt.io/qtforpython/) (Qt), [python-mpv](https://github.com/jaseg/python-mpv)
 and [ffmpeg](https://ffmpeg.org/).
