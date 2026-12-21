@@ -9,9 +9,10 @@ from datetime import date
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QImage, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
-                               QPushButton, QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
+from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
+                               QPushButton, QScrollArea, QStyle, QStyleOption, QVBoxLayout,
+                               QWidget)
 
 from ..exporter import is_temp_file, remove_stale_temp_files
 from ..probe import MediaInfo, probe
@@ -22,6 +23,7 @@ from . import icons, theme
 
 THUMB_W, THUMB_H = 128, 72
 THUMB_KEEP_DAYS = 30
+COUNTS = (10, 25, 50, 100)        # choices for how many clips the list shows
 
 
 def thumbs_dir() -> Path:
@@ -63,9 +65,38 @@ def _rounded(px: QPixmap, radius: int = 8) -> QPixmap:
     return out
 
 
+def _is_today(key: tuple) -> bool:
+    """Modified today: the same date the rows show (so a clip trimmed today counts)."""
+    return date.fromtimestamp(key[1] / 1e9) == date.today()
+
+
 def _added_today(files: list[tuple]) -> str:
-    n = sum(date.fromtimestamp(k[1] / 1e9) == date.today() for k in files)
-    return f"{n or 'none'} added today"
+    n = sum(map(_is_today, files))
+    return f"·  {n} added today" if n else ""
+
+
+class _ListHost(QWidget):
+    """Holds the rows, and draws a thin line under the last of today's clips."""
+
+    def __init__(self, accent: str):
+        super().__init__()
+        self.accent = QColor(accent)
+        self.edge_row: QWidget | None = None   # the oldest of today's clips, if one is drawn
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        opt = QStyleOption()
+        opt.initFrom(self)
+        self.style().drawPrimitive(QStyle.PE_Widget, opt, p, self)   # the stylesheet background
+        row = self.edge_row
+        if row is not None and row.parent() is self:
+            g = row.geometry()
+            gap = self.layout().spacing() if self.layout() else 10
+            y = g.bottom() + 1 + (gap - 2) // 2
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(self.accent)
+            p.drawRoundedRect(g.left() + 12, y, g.width() - 24, 2, 1, 1)
 
 
 def _file_key(path: str | Path) -> tuple[str, int, int]:
@@ -214,11 +245,24 @@ class PickerView(QWidget):
         root.addWidget(bar)
 
         head = QHBoxLayout()
+        head.setSpacing(4)
         self.heading = QLabel("Recent clips")
         self.heading.setObjectName("muted")
+        # "newest 25 ▾": click to choose how many clips the list shows
+        self.count_btn = QPushButton()
+        self.count_btn.setObjectName("count")
+        self.count_btn.setCursor(Qt.PointingHandCursor)
+        self.count_btn.setFocusPolicy(Qt.NoFocus)
+        self.count_btn.setToolTip("How many clips to show")
+        self.count_btn.clicked.connect(self._count_menu)
+        self.count_btn.hide()
+        self.today = QLabel("")
+        self.today.setObjectName("muted")
         self.toast = QLabel("")
         self.toast.setObjectName("toast")
         head.addWidget(self.heading)
+        head.addWidget(self.count_btn)
+        head.addWidget(self.today)
         head.addStretch()
         head.addWidget(self.toast)
         self.show_btn = QPushButton("Show in folder")
@@ -236,7 +280,7 @@ class PickerView(QWidget):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.list_host = QWidget()
+        self.list_host = _ListHost(settings.accent_color)
         self.list_lay = QVBoxLayout(self.list_host)
         self.list_lay.setContentsMargins(0, 0, 6, 0)
         self.list_lay.setSpacing(10)
@@ -272,6 +316,31 @@ class PickerView(QWidget):
         self.settings.save()
         self.refresh()
 
+    def heading_text(self) -> str:
+        """The heading as it reads on screen, e.g. 'Recent clips · newest 25 · 2 added today'."""
+        parts = [self.heading.text()]
+        if not self.count_btn.isHidden():
+            parts.append(self.count_btn.text().replace(" ▾", ""))
+        if self.today.text():
+            parts.append(self.today.text())
+        return "  ".join(parts)
+
+    def _count_menu(self):
+        menu = QMenu(self)
+        for n in sorted(set(COUNTS) | {self.settings.max_recent}):
+            a = menu.addAction(f"{n} clips")
+            a.setCheckable(True)
+            a.setChecked(n == self.settings.max_recent)
+            a.triggered.connect(lambda _=False, n=n: self.set_count(n))
+        menu.exec(self.count_btn.mapToGlobal(self.count_btn.rect().bottomLeft()))
+
+    def set_count(self, n: int):
+        """Show the newest n clips from now on."""
+        if n != self.settings.max_recent:
+            self.settings.max_recent = n
+            self.settings.save()
+            self.refresh()
+
     def info_for(self, path: str) -> MediaInfo | None:
         """What the list already knows about a clip, if the file hasn't changed since."""
         try:
@@ -292,6 +361,10 @@ class PickerView(QWidget):
             row.deleteLater()
         self._rows.clear()
         self._keys.clear()
+        self.list_host.edge_row = None
+        self.list_host.update()
+        self.count_btn.hide()
+        self.today.setText("")
 
         folder = Path(self.path_edit.text().strip().strip('"')) if self.path_edit.text().strip() else None
         if folder is None:
@@ -318,13 +391,21 @@ class PickerView(QWidget):
             return
 
         self.empty.hide()
-        self.heading.setText(f"Recent clips  ·  newest {len(files)}  ·  {today}")
+        self.heading.setText("Recent clips  ·")
+        self.count_btn.setText(f"newest {len(files)} ▾")
+        self.count_btn.show()
+        self.today.setText(today)
+        # A line under the last of today's clips, if older ones follow it in the list
+        todays = [i for i, k in enumerate(files) if _is_today(k)]
+        edge = files[todays[-1]][0] if todays and todays[-1] < len(files) - 1 else None
         for i, key in enumerate(files):
             row = ClipRow(key[0])
             row.clicked.connect(self.clipChosen)
             self._rows[key[0]] = row
             self._keys[key[0]] = key
             self.list_lay.insertWidget(i, row)
+            if key[0] == edge:
+                self.list_host.edge_row = row
             if key in self._loaded:
                 row.set_loaded(*self._loaded[key])
             else:

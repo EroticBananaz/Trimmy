@@ -37,6 +37,17 @@ QPushButton#winbtn { border-radius: 0px; padding: 0px; }
 QPushButton#winbtn:hover { background: @PANEL_HI@; }
 QPushButton#closebtn { border-radius: 0px; padding: 0px; }
 QPushButton#closebtn:hover { background: #c42b1c; }
+QPushButton#version { color: @MUTED@; font-size: 9pt; padding: 4px 8px; margin-left: 2px;
+                      border-radius: 6px; }
+QPushButton#version:hover { background: @PANEL_HI@; }
+QPushButton#count { color: @MUTED@; padding: 1px 4px; border-radius: 6px; }
+QPushButton#count:hover { background: @PANEL_HI@; color: @TEXT@; }
+
+QMenu { background: @PANEL_HI@; border: 1px solid @BORDER@; border-radius: 8px; padding: 4px; }
+QMenu::item { padding: 6px 28px 6px 14px; border-radius: 6px; }
+QMenu::item:selected { background: rgba(@ACCENT_RGB@, 0.18); }
+QMenu::item:checked { color: @ACCENT@; font-weight: 600; }
+QMenu::indicator { width: 0px; }
 
 QFrame#bar { background: @PANEL@; border: 1px solid @BORDER@; border-radius: 12px; }
 QFrame#bar QLineEdit { background: transparent; border: none; color: @TEXT@; padding: 8px 4px; }
