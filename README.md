@@ -174,3 +174,4 @@ and [ffmpeg](https://ffmpeg.org/).
 ## License
 
 [MIT](LICENSE): free to use, change, share and build on, including in other projects.
+The icons are from [Lucide](https://lucide.dev/); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
