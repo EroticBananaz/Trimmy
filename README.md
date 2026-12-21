@@ -37,8 +37,13 @@ seconds at most, with stretches of nothing on either end.
 
 My "quick" fix was to trim with ffmpeg on the command line, but it wasn't quick: open the
 video, work out the timestamps, go back to the terminal, type the command. A full video
-editor felt like overkill when I'd only ever use a tiny part of it. So I made something
-that does just this one job: open the clip, cut it down, save.
+editor felt like overkill when I'd only ever use a tiny part of it.
+
+What I wanted was simple: save a clip, open an app, find the clip already waiting there,
+drag a couple of handles, then save a copy or overwrite the original. Done. So I built it.
+
+Maybe I'm in a tiny minority and most people don't care about this. But I clip a lot and
+like sharing what I catch, and Trimmy has hugely cut the time I spend fiddling with clips.
 
 ## What you need
 
