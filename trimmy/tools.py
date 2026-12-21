@@ -1,19 +1,29 @@
-"""Finding ffmpeg/ffprobe and checking whether NVENC works on this PC."""
+"""Finding ffmpeg/ffprobe (bundled or on PATH) and checking whether NVENC works on this PC."""
 from __future__ import annotations
 
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
 
 
+# The installed app carries its own ffmpeg in this folder; otherwise it's on PATH.
+BUNDLED = Path(__file__).resolve().parent.parent / "ffmpeg"
+
+
+def _find(name: str) -> str | None:
+    bundled = BUNDLED / f"{name}.exe"
+    return str(bundled) if bundled.is_file() else shutil.which(name)
+
+
 def find_ffmpeg() -> str | None:
-    return shutil.which("ffmpeg")
+    return _find("ffmpeg")
 
 
 def find_ffprobe() -> str | None:
-    return shutil.which("ffprobe")
+    return _find("ffprobe")
 
 
 _nvenc_ok: set[str] = set()      # ffmpeg paths whose NVENC test encode has passed

@@ -22,3 +22,6 @@ desktop.ini
 CLAUDE.md
 handoff.md
 testing.md
+
+# installer build: downloads and output (see packaging/build.py)
+build/
