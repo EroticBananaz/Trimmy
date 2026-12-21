@@ -116,10 +116,9 @@ If you move the Trimmy folder later, run these again so they point to the new pl
 5. **Save** with the Save button or **Ctrl+S**. When it's done, **Show in folder** opens
    File Explorer at the new file.
 
-The bin icon at the top right deletes the open clip for good (it asks first and doesn't use
-the Recycle Bin), then opens the next clip in the list.
+The bin icon at the top right deletes the open clip permanently, then opens the next clip in the list.
 
-Drag the window to the top of the screen to maximize it, or to a side to fill half the screen.
+
 
 ### Keys
 
