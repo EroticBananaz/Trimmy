@@ -2,8 +2,7 @@
 
 > [!NOTE]
 > **This app is 100% vibe coded.** Every line of code, every test and every doc here was
-> written by [Claude Code](https://claude.com/claude-code), Anthropic's AI coding agent,
-> using **Claude Opus 5.5**. I described what I wanted, tried each change and made the
+> written by [Claude Code](https://claude.com/claude-code), > using **Claude Opus 5.5**. I described what I wanted, tried each change and made the
 > decisions; Claude did all of the writing.
 
 A quick, simple video trimmer for Windows.
