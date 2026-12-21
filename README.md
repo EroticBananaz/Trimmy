@@ -8,8 +8,7 @@ A quick, simple video trimmer for Windows.
 
 ![The Trimmy editor: a clip trimmed at both ends, with a section cut out of the middle](assets/screenshot-editor.png)
 
-Trimmy cuts a clip down to just the moment you wanted, whether it's a game replay with dead
-air on both ends, a phone video or a screen capture. Open it and your newest clips are
+Trimmy cuts a clip down to just the moment you wanted. Open it and your newest clips are
 already there: pick one, drag the start and end, cut out anything boring in the middle, and
 save. Saving is fast on an NVIDIA GPU, and every cut lands exactly where you put it.
 
