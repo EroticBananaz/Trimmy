@@ -42,8 +42,9 @@ editor felt like overkill when I'd only ever use a tiny part of it.
 What I wanted was simple: save a clip, open an app, find the clip already waiting there,
 drag a couple of handles, then save a copy or overwrite the original. Done. So I built it.
 
-Maybe I'm in a tiny minority and most people don't care about this. But I clip a lot and
-like sharing what I catch, and Trimmy has hugely cut the time I spend fiddling with clips.
+Maybe I'm a tiny minority and most people don't care about this. But I clip often and
+enjoy sharing with friends. Trimmy has cut down the time I spend fiddling with clips by a
+massive amount.
 
 ## What you need
 
