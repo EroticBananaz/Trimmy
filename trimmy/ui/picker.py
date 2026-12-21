@@ -248,9 +248,12 @@ class PickerView(QWidget):
         head.setSpacing(4)
         self.heading = QLabel("Recent clips")
         self.heading.setObjectName("muted")
-        # "newest 25 ▾": click to choose how many clips the list shows
+        # "newest 25 ⌄", drawn like a drop-down box: click to choose how many clips to show
         self.count_btn = QPushButton()
         self.count_btn.setObjectName("count")
+        self.count_btn.setIcon(icons.icon("chevron-down", theme.MUTED, 16))
+        self.count_btn.setIconSize(QSize(16, 16))
+        self.count_btn.setLayoutDirection(Qt.RightToLeft)       # the arrow after the text
         self.count_btn.setCursor(Qt.PointingHandCursor)
         self.count_btn.setFocusPolicy(Qt.NoFocus)
         self.count_btn.setToolTip("How many clips to show")
@@ -320,7 +323,7 @@ class PickerView(QWidget):
         """The heading as it reads on screen, e.g. 'Recent clips · newest 25 · 2 added today'."""
         parts = [self.heading.text()]
         if not self.count_btn.isHidden():
-            parts.append(self.count_btn.text().replace(" ▾", ""))
+            parts.append(self.count_btn.text())
         if self.today.text():
             parts.append(self.today.text())
         return "  ".join(parts)
@@ -392,7 +395,7 @@ class PickerView(QWidget):
 
         self.empty.hide()
         self.heading.setText("Recent clips  ·")
-        self.count_btn.setText(f"newest {len(files)} ▾")
+        self.count_btn.setText(f"newest {len(files)}")
         self.count_btn.show()
         self.today.setText(today)
         # A line under the last of today's clips, if older ones follow it in the list

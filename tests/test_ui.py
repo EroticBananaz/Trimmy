@@ -497,7 +497,7 @@ def main():
         # choosing how many clips to show
         pk.set_count(10)
         check("choosing a count shows that many and remembers it", saved.max_recent == 10
-              and Settings.load().max_recent == 10 and pk.count_btn.text() == "newest 3 ▾")
+              and Settings.load().max_recent == 10 and pk.count_btn.text() == "newest 3")
 
         # a line under the last of today's clips
         def edge(*times):

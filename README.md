@@ -135,7 +135,7 @@ ignores it and uses the default.
 | `encoder` | `"auto"` | `"auto"` uses the NVIDIA GPU if it works and the CPU if not. `"nvenc"` forces the GPU, `"x264"` forces the CPU. |
 | `bitrate_factor` | `1.15` | Quality of saved clips, as a multiple of the original's bitrate (0.1 to 10). Higher means better quality and bigger files. |
 | `accent_color` | `"#22c55e"` | The app's highlight colour, as a hex colour. |
-| `max_recent` | `25` | How many of the newest clips the list shows. Easier to change with "newest 25 ▾" above the list. |
+| `max_recent` | `25` | How many of the newest clips the list shows. Easier to change with the "newest 25" box above the list. |
 | `check_updates` | `true` | `false` stops the daily check for a new version. Clicking the version number in the title bar still checks. |
 | `video_extensions` | `.mp4 .mkv .mov .webm .avi` | Which file types the clip list shows. |
 

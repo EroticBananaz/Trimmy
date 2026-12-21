@@ -5,6 +5,7 @@ from PySide6.QtSvg import QSvgRenderer
 
 _BODIES = {
     "back": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+    "chevron-down": '<path d="m6 9 6 6 6-6"/>',
     "play": '<polygon points="7 3 21 12 7 21 7 3"/>',
     "pause": '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
     "step-back": '<path d="m15 18-6-6 6-6"/>',

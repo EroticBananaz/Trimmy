@@ -40,8 +40,9 @@ QPushButton#closebtn:hover { background: #c42b1c; }
 QPushButton#version { color: @MUTED@; font-size: 9pt; padding: 4px 8px; margin-left: 2px;
                       border-radius: 6px; }
 QPushButton#version:hover { background: @PANEL_HI@; }
-QPushButton#count { color: @MUTED@; padding: 1px 4px; border-radius: 6px; }
-QPushButton#count:hover { background: @PANEL_HI@; color: @TEXT@; }
+QPushButton#count { color: @TEXT@; background: @PANEL@; border: 1px solid @BORDER@;
+                    border-radius: 8px; padding: 3px 6px 3px 10px; margin: 0px 2px; }
+QPushButton#count:hover { border-color: @ACCENT@; background: @PANEL_HI@; }
 
 QMenu { background: @PANEL_HI@; border: 1px solid @BORDER@; border-radius: 8px; padding: 4px; }
 QMenu::item { padding: 6px 28px 6px 14px; border-radius: 6px; }
