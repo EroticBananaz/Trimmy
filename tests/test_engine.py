@@ -326,6 +326,19 @@ def main():
         check("webm export leaves no temp file",
               not any("trimmy-tmp" in n for n in os.listdir(d)))
 
+        # --- .mkv and .avi can't hide copied audio from before the cut, so none may be saved
+        for ext in (".mkv", ".avi"):
+            other = os.path.join(d, "other" + ext)
+            make_clip(other)
+            oinfo = probe(other)
+            e = EditList(oinfo.duration); e.keep_only(2, 7)
+            out = probe(Exporter().run(other, e, oinfo, s, overwrite=False).output_path)
+            check(f"{ext} trim has no sound from before the cut ({out.duration:.2f}s, want 5)",
+                  abs(out.duration - 5) < 0.3)
+            cmd = build_command("ffmpeg", other, "out" + ext, e, oinfo, s, "x264")
+            check(f"{ext} trim keeps both audio tracks, copied", out.audio_streams == 2
+                  and cmd[cmd.index("-c:a") + 1] == "copy")
+
         # --- the GPU refuses a clip: auto falls back to the CPU, forced NVENC doesn't
         wide = MediaInfo(10, 5120, 1440, 60, 20_000_000, 1)
         check("auto uses the CPU for clips wider than 4096",

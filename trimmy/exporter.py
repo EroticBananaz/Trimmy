@@ -52,6 +52,7 @@ TEMP_MARK = ".trimmy-tmp"       # clip.mp4 is encoded to clip.trimmy-tmp.mp4 fir
 
 # ---------------------------------------------------------------- helpers
 NVENC_MAX_SIDE = 4096     # NVIDIA's H.264 encoder refuses wider or taller video
+MP4_FAMILY = (".mp4", ".mov", ".m4v")     # these can tell players to start part-way in
 
 
 def choose_encoder(settings: Settings, ffmpeg: str, info: MediaInfo | None = None) -> str:
@@ -166,6 +167,10 @@ def build_command(ffmpeg: str, src: str, dst: str, edit: EditList,
                 "-map", "0:v:0", "-map", "0:a?"]
         if can_overwrite(src):
             cmd += video + ["-c:a", "copy"]
+            if Path(dst).suffix.lower() not in MP4_FAMILY:
+                # Copied audio begins at the keyframe before the cut. An .mp4 hides
+                # the extra from players; .mkv and .avi can't, so drop it.
+                cmd += ["-copypriorss", "0"]
         else:
             # Container changed (.webm -> .mp4): its Opus/Vorbis audio doesn't
             # play reliably from an .mp4, so re-encode it.
@@ -187,7 +192,7 @@ def build_command(ffmpeg: str, src: str, dst: str, edit: EditList,
         if info.audio_streams:
             cmd += ["-c:a", "aac", "-b:a", "256k"]
 
-    if Path(dst).suffix.lower() in (".mp4", ".mov", ".m4v"):
+    if Path(dst).suffix.lower() in MP4_FAMILY:
         cmd += ["-movflags", "+faststart"]
     cmd.append(dst)
     return cmd
