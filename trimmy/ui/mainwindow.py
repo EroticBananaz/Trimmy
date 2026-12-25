@@ -5,11 +5,10 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from ..settings import Settings
-from . import winframe
+from . import icons, theme, winframe
 from .editor import EditorView
 from .logview import LogView
 from .picker import PickerView
-from .theme import BG
 from .titlebar import TitleBar
 
 GRIP = 6
@@ -25,7 +24,7 @@ class MainWindow(QWidget):
         self.resize(1120, 760)
         self.setMouseTracking(True)
         self.setAcceptDrops(True)
-        self.setStyleSheet(f"MainWindow {{ background: {BG}; }}")
+        self.setAttribute(Qt.WA_StyledBackground)      # the stylesheet's, also at the edges
 
         self._outer = QVBoxLayout(self)
         self._outer.setContentsMargins(GRIP, GRIP, GRIP, GRIP)
@@ -78,6 +77,14 @@ class MainWindow(QWidget):
         s.win_maximized = self.isMaximized()
         s.save()
 
+    def set_theme(self, name: str):
+        """Switch to another color theme, now and from now on."""
+        s = self.settings
+        s.theme, s.accent_color = name, ""       # with the theme's own highlight color
+        s.save()
+        theme.apply(s)
+        icons.recolor(self)
+
     # ---- navigation ----------------------------------------------------
     def open_file(self, path: str):
         """Go straight to the editor with a file that isn't from the clip list."""
@@ -116,6 +123,7 @@ class MainWindow(QWidget):
 
     def closeEvent(self, e):
         self.editor.shutdown()
+        self.picker.stop_loading()
         self._remember_geometry()
         super().closeEvent(e)
 

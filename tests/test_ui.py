@@ -12,13 +12,13 @@ from PySide6.QtWidgets import QApplication
 
 from tests.test_engine import make_clip, check
 from trimmy import log as trimmy_log, updates, __version__
-from trimmy.settings import Settings
+from trimmy.settings import THEMES, Settings
 from trimmy.ui.mainwindow import MainWindow
 from trimmy.ui.picker import prune_thumbs, thumbs_dir
 import trimmy.ui.editor as editor_mod
 import trimmy.ui.picker as picker_mod
 import trimmy.ui.titlebar as titlebar_mod
-from trimmy.ui.theme import stylesheet
+from trimmy.ui import icons, theme
 from trimmy.probe import probe
 
 
@@ -46,6 +46,9 @@ class LagPlayer:
     def __init__(self, pos=0.0, end=60.0):
         self.end, self.playing, self.loaded_at, self.unloaded = end, False, None, False
         self._pos, self._at, self._pending = pos, time.monotonic(), None
+
+    @property
+    def at_end(self): return self.position() >= self.end
 
     def _advance(self):
         now = time.monotonic()
@@ -78,7 +81,7 @@ def main():
             p = os.path.join(d, n); make_clip(p, seconds=60 + i * 30); clips.append(p)
             os.utime(p, (time.time() - i * 5000, time.time() - i * 5000))
         s = Settings(last_folder=d, encoder="x264")
-        app.setStyleSheet(stylesheet(s.accent_color))
+        theme.apply(s)
         w = MainWindow(s); w.show(); wait(2500)
         w.grab().save(str(shots / "picker.png"))
         check("picker lists 3 clips", len(w.picker._rows) == 3)
@@ -160,7 +163,7 @@ def main():
         check("clicking a handle doesn't move it", ed._state() == before and len(ed._undo) == 2)
         # split at 20 and 30, cut the middle
         for t in (20, 30):
-            ed._seek(t, True); ed.split()
+            ed._seek(t); ed.split()
         QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(25), 40))
         check("double-click cuts middle section", len(ed.edit.kept) == 2)
         ed.undo(); check("undo restores section", len(ed.edit.kept) == 1)
@@ -185,7 +188,7 @@ def main():
         QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(12), 40))
         QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(12), 40))
         check("cut then restore keeps the start trim", abs(ed.edit.kept[0].start - 5) < 0.6)
-        ed._seek(40, True); ed.split()
+        ed._seek(40); ed.split()
         QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(45), 40))
         QTest.mouseDClick(tl, Qt.LeftButton, Qt.NoModifier, QPoint(x(45), 40))
         check("cut then restore keeps the end trim", abs(ed.edit.kept[-1].end - 50) < 0.6)
@@ -204,8 +207,32 @@ def main():
                   abs(g.end - k.end) < 0.2 for g, k in zip(got, want)))
         check("each of those drags is one undo step", len(ed._undo) == n + 2)
         ed._restore(state)
-        ed._seek(12.5, True); wait(100)
+        ed._seek(12.5); wait(100)
         w.grab().save(str(shots / "editor.png"))
+
+        # marking the start where it already is adds no undo step
+        n = len(ed._undo); ed.mark_in(); once = len(ed._undo); ed.mark_in()
+        check("setting the start twice is one undo step", once == n + 1 and len(ed._undo) == once)
+        ed.undo()
+
+        # themes: switching repaints everything at once and is remembered
+        check("the theme list matches the settings", THEMES == tuple(theme.NAMES) == tuple(theme._COLORS))
+        def contrast(a, b):
+            hi, lo = sorted((theme.luminance(a), theme.luminance(b)), reverse=True)
+            return (hi + 0.05) / (lo + 0.05)
+        thumb = next(iter(w.picker._rows.values())).thumb
+        picture = thumb.pixmap().toImage()
+        for name in THEMES:
+            w.set_theme(name); wait(50)
+            shot = w.grab().toImage()
+            check(f"theme {name}: window, icons and thumbnails", shot.pixelColor(2, 2).name() == theme.BG
+                  and shot.pixelColor(w.width() // 2, 25).name() == theme.BG
+                  and Settings.load().theme == name and thumb.pixmap().toImage() == picture)
+            worst = min(contrast(theme.TEXT, theme.PANEL_HI), contrast(theme.MUTED, theme.BG),
+                        contrast(theme.MUTED, theme.PANEL), contrast(theme.ACCENT, theme.PANEL),
+                        contrast(theme.ACCENT, theme.BG), contrast(theme.ON_ACCENT, theme.ACCENT))
+            check(f"theme {name}: text is easy to read ({worst:.1f}:1)", worst >= 4.5)
+        w.set_theme("green")
 
         # volume + mute (fake player records what it's told)
         class Fake:
@@ -242,12 +269,12 @@ def main():
         backwards = lambda: any(b < a - 1e-3 for a, b in zip(seen, seen[1:]))
         ed.edit.reset(); ed.cuts = []; ed._refresh()
         ed.player = LagPlayer(10)
-        ed._seek(10, True); wait(200); seen.clear()
+        ed._seek(10); wait(200); seen.clear()
         for _ in range(20):
             ed.step(True); wait(30)
         wait(250)
         check("20 quick steps move exactly one second", abs(ed._playhead - 11) < 1e-6 and not backwards())
-        ed._seek(10, True); wait(200); seen.clear()
+        ed._seek(10); wait(200); seen.clear()
         for _ in range(5):
             ed.nudge(1.0); wait(60)
         wait(250)
@@ -264,28 +291,35 @@ def main():
         check("clicking the video plays and pauses", playing and not ed.player.playing)
         QTest.mouseClick(ed.video, Qt.RightButton)
         check("a right click on the video does nothing", not ed.player.playing)
-        ed.edit.remove(20, 30); ed._refresh(); ed._seek(19.8, True); wait(200); seen.clear()
+        ed.edit.remove(20, 30); ed._refresh(); ed._seek(19.8); wait(200); seen.clear()
         ed.toggle_play(); wait(700); ed.toggle_play()
         check("the preview jumps over a cut once", ed._playhead > 30 and not backwards()
               and not any(20.1 < t < 30 for t in seen))
-        ed.edit.reset(); ed.edit.set_out(40); ed._refresh(); ed._seek(40, True); wait(200)
+        ed.edit.reset(); ed.edit.set_out(40); ed._refresh(); ed._seek(40); wait(200)
         ed.toggle_play(); wait(400)
         check("play at the end starts over", ed.player.playing and 0 < ed._playhead < 2)
-        ed._seek(39.8, True); wait(700)
+        ed._seek(39.8); wait(700)
         check("playback stops at the end of the kept part",
               not ed.player.playing and abs(ed._playhead - 40) < 1e-6)
         # play at the very end of the file: the player stops again before the editor looks
-        ed.edit.reset(); ed._refresh(); ed._seek(59.99, True); wait(200)
-        icons_set, real_icon = [], editor_mod.icons.icon
-        def record_icon(name, *a):
-            icons_set.append(name); return real_icon(name, *a)
-        editor_mod.icons.icon = record_icon
+        ed.edit.reset(); ed._refresh(); ed._seek(59.99); wait(200)
+        icons_set, real_put = [], icons.put
+        def record_icon(w, name, *a):
+            icons_set.append(name); real_put(w, name, *a)
+        icons.put = record_icon
         ed.toggle_play(); ed.player.set_playing(False); wait(150)
-        editor_mod.icons.icon = real_icon
+        icons.put = real_put
         check("the play button doesn't get stuck on pause", icons_set == ["pause", "play"])
         ed.edit.set_out(40); ed._refresh()
+        # nothing trimmed and played to the last frame, where mpv ignores "play": start over
+        ed.edit.reset(); ed._refresh(); ed._seek(59.8); wait(200); ed.toggle_play(); wait(500)
+        stopped = not ed.player.playing; ed.player.end -= 0.02        # just short of the length
+        ed.toggle_play(); wait(300)
+        check("Space at the end of an untrimmed clip plays from the start",
+              stopped and ed.player.playing and ed._playhead < 2)
+        ed._pause(); ed.edit.set_out(40); ed._refresh()
         # a cancelled save that had to close the file opens it again at the same place
-        ed._seek(25, True); wait(200)
+        ed._seek(25); wait(200)
         ed.overwrite.setChecked(True); ed.save(); ed._cancel_export()
         for _ in range(100):
             wait(50)
@@ -395,6 +429,28 @@ def main():
         QTest.mouseClick(box, Qt.LeftButton)
         QTest.mouseClick(e2.timeline, Qt.LeftButton, Qt.NoModifier, QPoint(300, 40))
         check("a click elsewhere leaves the box too", not box.hasFocus())
+        # a very long name is shortened instead of pushing the buttons out of the window
+        full = e2.title.text(); e2.title.setText("long name " * 25)
+        check("a long name doesn't widen the window", e2.minimumSizeHint().width() <= 900)
+        e2.title.setText(full)
+        # a name that couldn't be typed is no problem as long as it's left alone
+        path = e2.path
+        for own in ("clip..mp4", " lead.mp4", "video.mp4.mp4"):
+            e2.path = os.path.join(d, own); box.setText(Path(own).stem)
+            check(f"the file name {own!r} can stay as it is", e2._new_stem() is None)
+        e2.path = path; box.setText(Path(path).stem)
+        # a file that can't be read, dropped while another clip is playing
+        e2.player, keep = LagPlayer(), e2.player
+        e2.player.set_playing(True)
+        bad_clip = os.path.join(d, "broken.mp4"); Path(bad_clip).write_bytes(b"not a video")
+        real_warning, warned = editor_mod.QMessageBox.warning, []
+        editor_mod.QMessageBox.warning = lambda *a: warned.append(a[2])
+        drop(w2, bad_clip)
+        editor_mod.QMessageBox.warning = real_warning; os.remove(bad_clip)
+        check("an unreadable file is explained, and the old clip stops", len(warned) == 1
+              and "still being recorded" in warned[0] and e2.player.unloaded
+              and w2.stack.currentWidget() is w2.picker)
+        e2.player = keep; w2.open_file(path); wait(200); QApplication.setActiveWindow(w2)
         # every edit can be done with the left hand, and the old keys still work
         real_player, e2.player = e2.player, LagPlayer()
         def press(*keys):
@@ -404,13 +460,13 @@ def main():
         near = lambda a, b: abs(a - b) < 1e-6
         for back, fwd, start, end, cut in (("A", "D", "Q", "E", "X"),
                                            ("Left", "Right", "I", "O", "Delete")):
-            e2.edit.reset(); e2.cuts = []; e2._refresh(); e2._seek(10, True)
+            e2.edit.reset(); e2.cuts = []; e2._refresh(); e2._seek(10)
             press(fwd, fwd, back); moved = near(e2._playhead, 10.05)
             press(f"Shift+{fwd}", f"Shift+{fwd}", f"Shift+{back}")
             moved = moved and near(e2._playhead, 10.55)
-            press(start); e2._seek(40, True); press(end)
-            e2._seek(20, True); press("S"); e2._seek(30, True); press("S")
-            e2._seek(25, True); press(cut)
+            press(start); e2._seek(40); press(end)
+            e2._seek(20); press("S"); e2._seek(30); press("S")
+            e2._seek(25); press(cut)
             kept = [(r.start, r.end) for r in e2.edit.kept]
             press(cut)
             check(f"keys {back} {fwd} {start} {end} {cut} edit the clip", moved
@@ -427,7 +483,7 @@ def main():
         press("S", "Shift+S", "S")
         check("S still splits after that", len(e2.cuts) == 1)
         e2.player = real_player
-        e2.edit.reset(); e2.cuts = []; e2._undo.clear(); e2._redo.clear(); e2._seek(0, True)
+        e2.edit.reset(); e2.cuts = []; e2._undo.clear(); e2._redo.clear(); e2._seek(0)
         for bad, why in (("a/b", "can't contain"), ("nul", "doesn't allow"),
                          ("2054.11.MP4", "already exists"), ("2108.26", "Nothing trimmed"),
                          ("  ", "Nothing trimmed")):
@@ -474,6 +530,14 @@ def main():
               and w2.picker.toast.text() == f"Deleted {os.path.basename(order[-1])}"
               and not w2.picker.show_btn.isVisible())
         editor_mod.confirm_delete = real_confirm
+
+        # a folder Windows won't open
+        real_scan = picker_mod.os.scandir
+        def denied(_folder): raise PermissionError("access denied")
+        picker_mod.os.scandir = denied
+        w2.picker.refresh(); picker_mod.os.scandir = real_scan
+        check("a folder that can't be read is explained", "won't let" in w2.picker.empty.text()
+              and not w2.picker._rows)
 
         # today's clips are counted over the whole folder, also past the newest few
         days = Path(d) / "days"; days.mkdir()

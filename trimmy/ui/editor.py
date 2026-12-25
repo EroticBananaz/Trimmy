@@ -21,6 +21,7 @@ from ..settings import Settings
 from ..util import fmt_size, fmt_time, fmt_when
 from . import icons, theme
 from .timeline import Timeline
+from .widgets import ElidedLabel
 
 
 LONG_STEP = 0.5         # seconds, for Shift with a step key
@@ -30,9 +31,8 @@ SEEK_TIMEOUT = 1.0      # seconds to wait for the player to reach a seek target
 class CheckBox(QCheckBox):
     """A checkbox drawn in the app's own style."""
 
-    def __init__(self, text: str, accent: str):
+    def __init__(self, text: str):
         super().__init__(text)
-        self._accent = QColor(accent)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.NoFocus)
 
@@ -50,8 +50,8 @@ class CheckBox(QCheckBox):
         path = QPainterPath()
         path.addRoundedRect(box, 5, 5)
         if self.isChecked():
-            p.fillPath(path, self._accent)
-            p.setPen(QPen(QColor("#07140c"), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.fillPath(path, QColor(theme.ACCENT))
+            p.setPen(QPen(QColor(theme.ON_ACCENT), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             c = box.center()
             p.drawPolyline([QPointF(c.x() - 4.5, c.y()), QPointF(c.x() - 1.2, c.y() + 3.5),
                             QPointF(c.x() + 4.8, c.y() - 3.5)])
@@ -80,7 +80,7 @@ class NameEdit(QLineEdit):
         super().__init__()
         self.setObjectName("name")
         self.setFocusPolicy(Qt.ClickFocus)        # never by itself, or Space would type
-        self.setMaxLength(250)
+        self.setMaxLength(255)
 
     def event(self, e):
         if e.type() == QEvent.ShortcutOverride and not e.matches(QKeySequence.Save):
@@ -197,7 +197,6 @@ class EditorView(QWidget):
         self._exporting = False
         self._thread: _ExportThread | None = None
         self._exporter: Exporter | None = None
-        accent = settings.accent_color
 
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 6, 28, 16)
@@ -207,10 +206,10 @@ class EditorView(QWidget):
         top = QHBoxLayout()
         self.back_btn = QPushButton("  Clips")
         self.back_btn.setObjectName("ghost")
-        self.back_btn.setIcon(icons.icon("back", theme.MUTED, 18))
+        icons.put(self.back_btn, "back", "MUTED", 18)
         self.back_btn.setCursor(Qt.PointingHandCursor)
         self.back_btn.clicked.connect(self.go_back)
-        self.title = QLabel("")
+        self.title = ElidedLabel()
         self.title.setObjectName("title")
         self.details = QLabel("")
         self.details.setObjectName("muted")
@@ -233,12 +232,12 @@ class EditorView(QWidget):
         self.video_msg = QLabel("")
         self.video_msg.setAlignment(Qt.AlignCenter)
         self.video_msg.setWordWrap(True)
-        self.video_msg.setObjectName("muted")
+        self.video_msg.setStyleSheet("color: #9a9aa2;")      # on black in every theme
         vl.addWidget(self.video_msg)
         root.addWidget(self.video, 1)
 
         # timeline
-        self.timeline = Timeline(accent)
+        self.timeline = Timeline()
         self.timeline.seekRequested.connect(self._on_seek)
         self.timeline.trimInRequested.connect(lambda t: self._drag_trim(self.edit.set_in, t))
         self.timeline.trimOutRequested.connect(lambda t: self._drag_trim(self.edit.set_out, t))
@@ -253,7 +252,6 @@ class EditorView(QWidget):
         self.play_btn = QPushButton()
         self.play_btn.setObjectName("play")
         self.play_btn.setFixedSize(38, 38)
-        self.play_btn.setIconSize(QSize(18, 18))
         self.play_btn.setCursor(Qt.PointingHandCursor)
         self.play_btn.setFocusPolicy(Qt.NoFocus)
         self.play_btn.setToolTip("Play / pause (Space, or click the video)")
@@ -301,9 +299,12 @@ class EditorView(QWidget):
         self.progress.setRange(0, 1000)
         self.progress.setTextVisible(False)
         self.progress.hide()
-        self.status = QLabel("")
-        self.status.setObjectName("muted")
+        self.status = ElidedLabel(color="MUTED")
         self.status.hide()
+        self._status_timer = QTimer(self)
+        self._status_timer.setSingleShot(True)
+        self._status_timer.setInterval(3000)
+        self._status_timer.timeout.connect(self.status.hide)
         self.name_edit = NameEdit()
         self.name_edit.setFixedWidth(210)
         self.name_edit.setToolTip("Type another name to rename the file when you save.\n"
@@ -311,11 +312,12 @@ class EditorView(QWidget):
                                   "Overwrite unchecked: the original is kept.")
         self.name_suffix = QLabel("")
         self.name_suffix.setObjectName("muted")
-        self.overwrite = CheckBox("Overwrite?", accent)
+        self.overwrite = CheckBox("Overwrite?")
         self.overwrite.setChecked(settings.overwrite)
         self.save_btn = QPushButton("  Save")
         self.save_btn.setObjectName("primary")
-        self.save_btn.setIcon(icons.icon("save", "#07140c", 18))
+        self.save_btn.setToolTip("Save (Ctrl+S)")
+        icons.put(self.save_btn, "save", "ON_ACCENT", 18)
         self.save_btn.setCursor(Qt.PointingHandCursor)
         self.save_btn.setFocusPolicy(Qt.NoFocus)
         self.save_btn.clicked.connect(self.save)
@@ -355,13 +357,14 @@ class EditorView(QWidget):
                          ("Ctrl+Z", self.undo), ("Ctrl+Y", self.redo), ("Ctrl+Shift+Z", self.redo),
                          ("M", self.toggle_mute), ("Up", lambda: self._bump_volume(5)),
                          ("Down", lambda: self._bump_volume(-5)), ("Ctrl+S", self.save), ("Escape", self.go_back)):
-            QShortcut(QKeySequence(keys), self, activated=fn)
+            # holding a key repeats a step, but mustn't flip play or a cut on and off
+            QShortcut(QKeySequence(keys), self, activated=fn,
+                      autoRepeat=keys not in ("Space", "S", "X", "Delete", "M", "Shift+S", "Ctrl+S"))
 
     def _icon_btn(self, name, tip, slot):
         b = QPushButton()
         b.setObjectName("icon")
-        b.setIcon(icons.icon(name, theme.TEXT, 20))
-        b.setIconSize(QSize(20, 20))
+        icons.put(b, name)
         b.setToolTip(tip)
         b.setCursor(Qt.PointingHandCursor)
         b.setFocusPolicy(Qt.NoFocus)
@@ -377,7 +380,7 @@ class EditorView(QWidget):
     def _update_mute_icon(self):
         v = self.volume.value()
         name = "volume-x" if (self._muted or v == 0) else ("volume-1" if v < 50 else "volume-2")
-        self.mute_btn.setIcon(icons.icon(name, theme.MUTED if self._muted else theme.TEXT, 20))
+        icons.put(self.mute_btn, name, "MUTED" if self._muted else "TEXT")
         self.mute_btn.setToolTip("Unmute (M)" if self._muted else "Mute (M)")
 
     def _volume_changed(self, value: int):
@@ -405,7 +408,7 @@ class EditorView(QWidget):
 
     def _set_play_icon(self, playing: bool):
         self._shown_playing = playing
-        self.play_btn.setIcon(icons.icon("pause" if playing else "play", self.settings.accent_color, 18))
+        icons.put(self.play_btn, "pause" if playing else "play", "ACCENT", 18)
 
     @property
     def exporting(self) -> bool:
@@ -426,8 +429,10 @@ class EditorView(QWidget):
             self.info = info or probe(path)
         except Exception as e:  # noqa: BLE001
             log.error("Can't open %s: %s", path, e)
-            QMessageBox.warning(self, "Can't open this clip", str(e))
-            self.backRequested.emit()
+            self.go_back()                 # also stops the clip that was open before
+            QMessageBox.warning(self, "Can't open this clip",
+                                f"{Path(path).name} can't be read. It may be damaged, or still "
+                                f"being recorded.\n\n{e}")
             return
         self.details.setText(f"{self.info.width}×{self.info.height}  ·  {self.info.fps:.0f} fps")
         log.info("Opened %s (%dx%d, %.2f fps, %.1fs, %d audio)", path, self.info.width,
@@ -509,11 +514,6 @@ class EditorView(QWidget):
             self._undo.append(self._state())
             self._restore(self._redo.pop())
 
-    def _apply(self, fn, t):
-        if not self._exporting:
-            fn(t)
-            self._refresh()
-
     def _drag_started(self):
         self._push_undo()
         self._drag_base = self.edit.snapshot()
@@ -526,15 +526,19 @@ class EditorView(QWidget):
             fn(t)
             self._refresh()
 
-    def mark_in(self):
+    def _mark(self, fn):
         if not self._exporting:
-            self._push_undo()
-            self._apply(self.edit.set_in, self._playhead)
+            before = self._state()
+            fn(self._playhead)
+            if self._state() != before:          # it may already be there
+                self._push_undo(before)
+                self._refresh()
+
+    def mark_in(self):
+        self._mark(self.edit.set_in)
 
     def mark_out(self):
-        if not self._exporting:
-            self._push_undo()
-            self._apply(self.edit.set_out, self._playhead)
+        self._mark(self.edit.set_out)
 
     def split(self):
         t = self._playhead
@@ -626,10 +630,10 @@ class EditorView(QWidget):
         if not self.player or self._exporting:
             return
         if not self.player.playing:
-            if not self.edit.is_kept(self._playhead) and self.edit.kept:
+            if self.edit.kept and (self.player.at_end or not self.edit.is_kept(self._playhead)):
                 nxt = next((r.start for r in self.edit.kept if r.start > self._playhead),
                            self.edit.kept[0].start)
-                self._seek(nxt, True)
+                self._seek(nxt)
             self.player.set_playing(True)
             self._was_playing = True
             self._set_play_icon(True)
@@ -639,22 +643,22 @@ class EditorView(QWidget):
     def step(self, forward: bool):
         if self.player and not self._exporting:
             self._pause()
-            self._seek(min(max(self._playhead + (0.05 if forward else -0.05), 0), self.edit.duration), True)
+            self._seek(min(max(self._playhead + (0.05 if forward else -0.05), 0), self.edit.duration))
 
     def nudge(self, seconds: float):
         if self._exporting:
             return
-        self._seek(min(max(self._playhead + seconds, 0), self.edit.duration), True)
+        self._seek(min(max(self._playhead + seconds, 0), self.edit.duration))
 
-    def _seek(self, t: float, exact: bool):
+    def _seek(self, t: float):
         self._show_playhead(t)
         if self.player:
             self._target, self._target_at = t, time.monotonic()
-            self._unsent = self.player.seek(t, exact) is False
+            self._unsent = self.player.seek(t) is False
 
-    def _on_seek(self, t: float, final: bool):
+    def _on_seek(self, t: float):
         if not self._exporting:
-            self._seek(t, final)
+            self._seek(t)
 
     def _tick(self):
         if not self.player or self.timeline.dragging or self._exporting:
@@ -663,7 +667,7 @@ class EditorView(QWidget):
         if t is None:
             return
         if self._unsent:
-            self._seek(self._playhead, True)
+            self._seek(self._playhead)
         playing = self.player.playing
         if playing != self._shown_playing:
             self._set_play_icon(playing)
@@ -677,11 +681,11 @@ class EditorView(QWidget):
             nxt = next((r.start for r in self.edit.kept if r.start > t), None)
             if nxt is None:                       # ran past the last kept section
                 self._pause()
-                self._seek(self.edit.kept[-1].end, True)
+                self._seek(self.edit.kept[-1].end)
                 return
             # preview skips cut sections; a seek can land a hair early, so don't repeat it
             if nxt - t > 0.1:
-                self._seek(nxt, True)
+                self._seek(nxt)
                 return
         if abs(t - self._playhead) > 1e-3:
             self._show_playhead(t)
@@ -713,8 +717,11 @@ class EditorView(QWidget):
     def _new_stem(self) -> str | None:
         """The name typed in the box, or None if it's still the file's own.
         Raises ValueError if it can't be used."""
+        own = Path(self.path).stem
+        if self.name_edit.text() == own:       # as it is, even if it couldn't be typed
+            return None
         stem = clean_stem(self.name_edit.text(), output_suffix(self.path))
-        return stem if stem and stem != Path(self.path).stem else None
+        return stem if stem and stem != own else None
 
     def save(self):
         if self._exporting or not self.info or not self.edit.kept:
@@ -794,4 +801,4 @@ class EditorView(QWidget):
     def flash(self, text: str):
         self.status.setText(text)
         self.status.show()
-        QTimer.singleShot(3000, self.status.hide)
+        self._status_timer.start()             # again from 0 if a message was still showing

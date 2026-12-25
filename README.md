@@ -18,9 +18,10 @@ save. Saving is fast on an NVIDIA GPU, and every cut lands exactly where you put
 - **Keeps every audio track** (game audio, mic, and so on).
 - **Fast GPU encoding** with NVENC, with an automatic fallback to the CPU if there's no NVIDIA GPU.
 - **Quick clip list**: the newest 10, 25, 50 or 100 clips in your folder, with thumbnails,
-  an "added today" count and a green line where today's clips end.
+  an "added today" count and a line where today's clips end.
 - **"Edit with Trimmy"** in File Explorer's right-click menu, and drag-and-drop onto the window.
 - **Left-hand keyboard shortcuts**.
+- **Five themes:** dark green, Dracula, midnight blue, crimson and light.
 - **Full undo and redo.**
 
 ![The Trimmy clip list: the newest clips in a folder, with thumbnails, size, date, resolution and length](assets/screenshot-clips.png)
@@ -71,7 +72,7 @@ ffmpeg to install. It installs just for you, with no admin password, into
 
 1. **Pick a clip.** Choose your clips folder at the top (Trimmy remembers it) and click a
    clip. You can also drop any video onto the window, or use "Edit with Trimmy".
-2. **Trim the start and end.** Drag the green handles on the timeline, or move the playhead
+2. **Trim the start and end.** Drag the two handles on the timeline, or move the playhead
    and press **Q** (start) or **E** (end).
 3. **Cut out the middle (optional).** Press **S** to split at the playhead. Then
    double-click a section, or press **X**, to cut it out. Do the same again to bring it back.
@@ -84,6 +85,8 @@ ffmpeg to install. It installs just for you, with no admin password, into
      anything, the file is renamed or copied as it is, with no loss of quality.
 5. **Save** with the Save button or **Ctrl+S**. When it's done, **Show in folder** opens
    File Explorer at the new file.
+
+The palette icon in the title bar changes the theme.
 
 The bin icon at the top right deletes the open clip permanently, then opens the next clip in the list.
 
@@ -116,12 +119,14 @@ The bin icon at the top right deletes the open clip permanently, then opens the 
 - **Audio:** with a plain start/end trim, the audio is copied untouched. With middle cuts,
   it's re-encoded to AAC (256 kb/s) so the joins are clean.
 - **`.webm` clips** are saved as `.mp4` (WebM can't hold H.264), always as a copy.
-- **Overwriting is safe against crashes:** Trimmy writes a temporary file first and only
-  replaces the original once the save has fully worked.
+- **Saving is safe against crashes:** Trimmy writes a temporary file first. It only gets its
+  name, or replaces the original, once the save has fully worked.
+- **Recordings cut off by a crash** can be trimmed too, as long as the file is one that can
+  still be played (`.mkv` usually is, `.mp4` usually isn't).
 
 ## Settings
 
-Most settings are remembered as you use the app (folder, how many clips, window size, volume,
+Most settings are remembered as you use the app (folder, theme, how many clips, window size, volume,
 the Overwrite box). A few more can only be changed in the settings file:
 
     %APPDATA%\Trimmy\settings.json
@@ -134,7 +139,8 @@ ignores it and uses the default.
 | --- | --- | --- |
 | `encoder` | `"auto"` | `"auto"` uses the NVIDIA GPU if it works and the CPU if not. `"nvenc"` forces the GPU, `"x264"` forces the CPU. |
 | `bitrate_factor` | `1.15` | Quality of saved clips, as a multiple of the original's bitrate (0.1 to 10). Higher means better quality and bigger files. |
-| `accent_color` | `"#22c55e"` | The app's highlight colour, as a hex colour. |
+| `theme` | `"green"` | `"green"`, `"dracula"`, `"blue"`, `"red"` or `"light"`. Easier to change with the palette icon in the title bar. |
+| `accent_color` | `""` | Your own highlight colour for the theme, such as `"#ff8800"`. Empty means the theme's own; picking a theme in the app empties it. |
 | `max_recent` | `25` | How many of the newest clips the list shows. Easier to change with the "newest 25" box above the list. |
 | `check_updates` | `true` | `false` stops the daily check for a new version. Clicking the version number in the title bar still checks. |
 | `video_extensions` | `.mp4 .mkv .mov .webm .avi` | Which file types the clip list shows. |

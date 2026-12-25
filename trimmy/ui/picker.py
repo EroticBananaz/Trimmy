@@ -10,16 +10,18 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
-from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QMenu,
+from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QScrollArea, QStyle, QStyleOption, QVBoxLayout,
                                QWidget)
 
 from ..exporter import is_temp_file, remove_stale_temp_files
+from ..log import log
 from ..probe import MediaInfo, probe
 from ..settings import Settings, settings_path
 from ..tools import NO_WINDOW, find_ffmpeg
 from ..util import fmt_size, fmt_time, fmt_when
 from . import icons, theme
+from .widgets import ElidedLabel, popup_menu
 
 THUMB_W, THUMB_H = 128, 72
 THUMB_KEEP_DAYS = 30
@@ -78,9 +80,8 @@ def _added_today(files: list[tuple]) -> str:
 class _ListHost(QWidget):
     """Holds the rows, and draws a thin line under the last of today's clips."""
 
-    def __init__(self, accent: str):
+    def __init__(self):
         super().__init__()
-        self.accent = QColor(accent)
         self.edge_row: QWidget | None = None   # the oldest of today's clips, if one is drawn
 
     def paintEvent(self, e):
@@ -95,7 +96,7 @@ class _ListHost(QWidget):
             y = g.bottom() + 1 + (gap - 2) // 2
             p.setRenderHint(QPainter.Antialiasing)
             p.setPen(Qt.NoPen)
-            p.setBrush(self.accent)
+            p.setBrush(QColor(theme.ACCENT))
             p.drawRoundedRect(g.left() + 12, y, g.width() - 24, 2, 1, 1)
 
 
@@ -157,14 +158,14 @@ class ClipRow(QFrame):
         self.thumb = QLabel()
         self.thumb.setFixedSize(THUMB_W, THUMB_H)
         self.thumb.setAlignment(Qt.AlignCenter)
-        self.thumb.setPixmap(icons.pixmap("film", "#46464d", 28))
-        self.thumb.setStyleSheet("background: #0e0e10; border-radius: 8px;")
+        self.thumb.setObjectName("thumb")
+        icons.put(self.thumb, "film", "GROOVE_HI", 28)
         lay.addWidget(self.thumb)
 
         col = QVBoxLayout()
         col.setSpacing(4)
         col.addStretch()
-        self.name = QLabel(Path(path).name)
+        self.name = ElidedLabel(Path(path).name)
         self.name.setObjectName("title")
         self.meta = QLabel(self._base)
         self.meta.setObjectName("muted")
@@ -188,6 +189,7 @@ class ClipRow(QFrame):
             px = px.copy(x, y, THUMB_W * 2, THUMB_H * 2)
             px.setDevicePixelRatio(2.0)
             self.thumb.setPixmap(_rounded(px))
+            self.thumb.setProperty("glyph", None)      # no longer an icon to recolor
         if info:
             self.length.setText(fmt_time(info.duration))
             self.meta.setText(f"{self._base}  ·  {info.width}×{info.height}  ·  {info.fps:.0f} fps")
@@ -223,7 +225,7 @@ class PickerView(QWidget):
         bl.setContentsMargins(14, 4, 8, 4)
         bl.setSpacing(8)
         glyph = QLabel()
-        glyph.setPixmap(icons.pixmap("folder", theme.MUTED, 20))
+        icons.put(glyph, "folder", "MUTED")
         self.path_edit = QLineEdit(settings.last_folder)
         self.path_edit.setPlaceholderText("Choose the folder your clips are saved in…")
         self.path_edit.setAcceptDrops(False)       # dropped files go to the main window
@@ -234,8 +236,7 @@ class PickerView(QWidget):
         browse.clicked.connect(self.browse)
         refresh = QPushButton()
         refresh.setObjectName("icon")
-        refresh.setIcon(icons.icon("refresh", theme.MUTED, 20))
-        refresh.setIconSize(QSize(20, 20))
+        icons.put(refresh, "refresh", "MUTED")
         refresh.setToolTip("Refresh")
         refresh.setCursor(Qt.PointingHandCursor)
         refresh.clicked.connect(self.refresh)
@@ -251,8 +252,7 @@ class PickerView(QWidget):
         # "newest 25 ⌄", drawn like a drop-down box: click to choose how many clips to show
         self.count_btn = QPushButton()
         self.count_btn.setObjectName("count")
-        self.count_btn.setIcon(icons.icon("chevron-down", theme.MUTED, 16))
-        self.count_btn.setIconSize(QSize(16, 16))
+        icons.put(self.count_btn, "chevron-down", "MUTED", 16)
         self.count_btn.setLayoutDirection(Qt.RightToLeft)       # the arrow after the text
         self.count_btn.setCursor(Qt.PointingHandCursor)
         self.count_btn.setFocusPolicy(Qt.NoFocus)
@@ -261,7 +261,7 @@ class PickerView(QWidget):
         self.count_btn.hide()
         self.today = QLabel("")
         self.today.setObjectName("muted")
-        self.toast = QLabel("")
+        self.toast = ElidedLabel(color="ACCENT")
         self.toast.setObjectName("toast")
         head.addWidget(self.heading)
         head.addWidget(self.count_btn)
@@ -283,7 +283,7 @@ class PickerView(QWidget):
 
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
-        self.list_host = _ListHost(settings.accent_color)
+        self.list_host = _ListHost()
         self.list_lay = QVBoxLayout(self.list_host)
         self.list_lay.setContentsMargins(0, 0, 6, 0)
         self.list_lay.setSpacing(10)
@@ -329,7 +329,7 @@ class PickerView(QWidget):
         return "  ".join(parts)
 
     def _count_menu(self):
-        menu = QMenu(self)
+        menu = popup_menu(self)
         for n in sorted(set(COUNTS) | {self.settings.max_recent}):
             a = menu.addAction(f"{n} clips")
             a.setCheckable(True)
@@ -357,6 +357,10 @@ class PickerView(QWidget):
         here = [i for i, p in enumerate(listed) if os.path.normcase(p) == os.path.normcase(path)]
         return next((p for p in listed[here[0] + 1:] if os.path.isfile(p)), None) if here else None
 
+    def stop_loading(self):
+        """Forget the clips still waiting to be read; quitting would wait for them all."""
+        self._pool.clear()
+
     def refresh(self):
         self._pool.clear()                     # jobs still queued are for the old list
         for row in self._rows.values():
@@ -379,12 +383,17 @@ class PickerView(QWidget):
         exts = tuple(self.settings.video_extensions)
         remove_stale_temp_files(folder)
         files = []
-        for f in folder.iterdir():
-            if f.is_file() and f.suffix.lower() in exts and not is_temp_file(f):
-                try:
-                    files.append(_file_key(f))
-                except OSError:
-                    pass
+        try:
+            # scandir already knows each file's date and size, so a big folder is read fast
+            with os.scandir(folder) as entries:
+                for f in entries:
+                    if f.name.lower().endswith(exts) and not is_temp_file(f.name) and f.is_file():
+                        st = f.stat()
+                        files.append((f.path, st.st_mtime_ns, st.st_size))
+        except OSError as e:
+            log.warning("Can't read %s: %s", folder, e)
+            self._show_empty("Windows won't let Trimmy read that folder.")
+            return
         files.sort(key=lambda k: k[1], reverse=True)
         today = _added_today(files)            # of the whole folder, not just the newest
         files = files[: self.settings.max_recent]

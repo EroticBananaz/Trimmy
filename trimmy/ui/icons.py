@@ -1,7 +1,12 @@
 """Light line icons (Lucide-style, ISC licensed), drawn from SVG at any color."""
-from PySide6.QtCore import QByteArray, Qt
+from __future__ import annotations
+
+from PySide6.QtCore import QByteArray, QSize, Qt
 from PySide6.QtGui import QIcon, QImage, QPainter, QPixmap
 from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtWidgets import QLabel, QPushButton, QWidget
+
+from . import theme
 
 _BODIES = {
     "back": '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
@@ -22,13 +27,14 @@ _BODIES = {
     "volume-1": '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>',
     "volume-x": '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>',
     "log": '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    "palette": '<circle cx="13.5" cy="6.5" r=".5"/><circle cx="17.5" cy="10.5" r=".5"/><circle cx="8.5" cy="7.5" r=".5"/><circle cx="6.5" cy="12.5" r=".5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
     "trash": '<path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/>',
     "film": '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>',
 }
 _FILLED = {"play", "pause"}
 
 
-def pixmap(name: str, color: str = "#e8e8ea", size: int = 20, dpr: float = 2.0) -> QPixmap:
+def _pixmap(name: str, color: str, size: int, dpr: float = 2.0) -> QPixmap:
     fill = color if name in _FILLED else "none"
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" '
            f'fill="{fill}" stroke="{color}" stroke-width="1.75" stroke-linecap="round" '
@@ -44,5 +50,20 @@ def pixmap(name: str, color: str = "#e8e8ea", size: int = 20, dpr: float = 2.0) 
     return pm
 
 
-def icon(name: str, color: str = "#e8e8ea", size: int = 20) -> QIcon:
-    return QIcon(pixmap(name, color, size))
+def put(w: QPushButton | QLabel, name: str, color: str = "TEXT", size: int = 20) -> None:
+    """Show an icon on a button or label. color is the name of a color in theme.py; it is
+    remembered, so recolor() can draw the icon again for another theme."""
+    w.setProperty("glyph", [name, color, size])
+    pm = _pixmap(name, getattr(theme, color), size)
+    if isinstance(w, QLabel):
+        w.setPixmap(pm)
+    else:
+        w.setIcon(QIcon(pm))
+        w.setIconSize(QSize(size, size))
+
+
+def recolor(root: QWidget) -> None:
+    """Draw every icon in a window again, after the theme has changed."""
+    for w in root.findChildren(QWidget):
+        if w.property("glyph"):
+            put(w, *w.property("glyph"))

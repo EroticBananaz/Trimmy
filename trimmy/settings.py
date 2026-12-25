@@ -10,6 +10,8 @@ from pathlib import Path
 
 log = logging.getLogger("trimmy")      # same logger as log.py, which imports this module
 ENCODERS = ("auto", "nvenc", "x264")
+THEMES = ("green", "dracula", "blue", "red", "light")      # colors are in ui/theme.py
+OLD_ACCENT = "#22c55e"     # up to 1.3 every settings file held this, chosen or not
 
 
 def settings_path() -> Path:
@@ -25,7 +27,10 @@ def _clean(name: str, v, default):
             raise ValueError
     is_int = isinstance(v, int) and not isinstance(v, bool)
     if name == "accent_color":
-        need(isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v) is not None)
+        need(isinstance(v, str) and re.fullmatch(r"(#[0-9a-fA-F]{6})?", v) is not None)
+        return "" if v.lower() == OLD_ACCENT else v
+    elif name == "theme":
+        need(v in THEMES)
     elif name == "encoder":
         need(v in ENCODERS)
     elif name == "bitrate_factor":
@@ -57,7 +62,8 @@ def _clean(name: str, v, default):
 @dataclass
 class Settings:
     last_folder: str = ""
-    accent_color: str = "#22c55e"      # green
+    theme: str = "green"               # one of THEMES
+    accent_color: str = ""             # "" = the theme's own highlight color
     overwrite: bool = False            # the "Overwrite?" checkbox
     encoder: str = "auto"              # auto | nvenc | x264
     bitrate_factor: float = 1.15       # target video bitrate vs. the source
@@ -73,6 +79,7 @@ class Settings:
     update_checked: float = 0.0        # when that last happened (time.time())
     update_latest: str = ""            # the newest version it found
     video_extensions: tuple = (".mp4", ".mkv", ".mov", ".webm", ".avi")
+    _saved = None      # not a setting: the values as last read from or written to the file
 
     @classmethod
     def load(cls, path: Path | None = None) -> "Settings":
@@ -94,17 +101,25 @@ class Settings:
                     setattr(s, f.name, _clean(f.name, data[f.name], getattr(s, f.name)))
                 except ValueError:
                     log.warning("Ignoring bad setting %s = %r", f.name, data[f.name])
+        s._saved = asdict(s)
         return s
 
     def save(self, path: Path | None = None) -> None:
         path = path or settings_path()
+        mine = data = asdict(self)
+        if self._saved and path.exists():
+            # Another Trimmy window may have saved since: keep its value for
+            # everything that wasn't changed in this one.
+            theirs = Settings.load(path)._saved or mine
+            data = {k: theirs[k] if v == self._saved[k] else v for k, v in mine.items()}
         # Write a new file and swap it in, so a crash or a full disk mid-write
         # can't leave a half-written settings file behind.
         tmp = path.with_name(path.name + ".tmp")
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+            tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
             os.replace(tmp, path)
+            self._saved = mine
         except OSError as e:
             log.warning("Settings couldn't be saved: %s", e)
             try:

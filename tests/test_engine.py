@@ -1,7 +1,7 @@
 """Engine tests: build a small synthetic clip and export it several ways.
 Run from the project folder:  python -m tests.test_engine
 Uses the x264 encoder so it works on any machine (including without a GPU)."""
-import json, os, subprocess, sys, tempfile, time
+import json, os, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 from trimmy import exporter
@@ -11,6 +11,7 @@ from trimmy.models import EditList, Range
 from trimmy.probe import MediaInfo, probe
 from trimmy.settings import Settings
 from trimmy import tools
+from trimmy.util import fmt_time, fmt_when
 
 
 def make_clip(path: str, seconds=10, audio_tracks=2):
@@ -81,6 +82,25 @@ def settings_checks():
             check(f"settings file that is {label} gives defaults", Settings.load(f) == Settings())
 
 
+        # up to 1.3 every file held the green accent; now that means "the theme's own"
+        f.write_text(json.dumps({"accent_color": "#22C55E", "theme": "pink"}), encoding="utf-8")
+        got = Settings.load(f)
+        check("the old default accent and a bad theme give the default look",
+              got.accent_color == "" and got.theme == "green")
+        f.write_text(json.dumps({"accent_color": "#ff8800", "theme": "red"}), encoding="utf-8")
+        got = Settings.load(f)
+        check("a chosen accent and theme are kept", got.accent_color == "#ff8800" and got.theme == "red")
+
+        # two windows: each saves only what was changed in it
+        a, b = Settings.load(f), Settings.load(f)
+        a.theme = "blue"; a.save(f)
+        b.volume = 12; b.save(f); b.max_recent = 50; b.save(f)
+        a.overwrite = True; a.save(f)
+        got = Settings.load(f)
+        check("two windows don't undo each other's settings", (got.theme, got.volume, got.max_recent,
+              got.overwrite) == ("blue", 12, 50, True))
+
+
 def nvenc_checks():
     """The NVENC test encode: a pass is remembered, a fail is tried again."""
     runs, result = [], [0]
@@ -116,8 +136,47 @@ def update_checks():
     check("update settings default to checking", s.check_updates and s.update_checked == 0.0)
 
 
+def odd_file_checks(d, s):
+    """Files that state no length, have an odd size, or have named audio tracks."""
+    ff = ["ffmpeg", "-y", "-loglevel", "error"]
+    # as a crash leaves it: written to a pipe, so no length is filled in, and cut short
+    raw = subprocess.run(ff + ["-f", "lavfi", "-i", "testsrc=size=320x180:rate=30:duration=20",
+                               "-f", "lavfi", "-i", "sine=duration=20", "-c:v", "libx264", "-c:a", "aac",
+                               "-f", "matroska", "-"], check=True, stdout=subprocess.PIPE).stdout
+    crash = os.path.join(d, "crash.mkv"); Path(crash).write_bytes(raw[:len(raw) * 3 // 4])
+    info = probe(crash)
+    check(f"a recording cut off by a crash gets a length ({info.duration:.1f}s)", 10 < info.duration < 20)
+    e = EditList(info.duration); e.keep_only(2, 7)
+    check("and can be trimmed", abs(probe(Exporter().run(crash, e, info, s, False).output_path).duration - 5) < 0.3)
+
+    odd = os.path.join(d, "odd.webm")
+    subprocess.run(ff + ["-f", "lavfi", "-i", "testsrc=size=321x181:rate=30:duration=4", "-c:v", "libvpx-vp9",
+                         "-deadline", "realtime", "-cpu-used", "8", odd], check=True)
+    info = probe(odd)
+    for cut in (False, True):
+        e = EditList(info.duration); e.keep_only(1, 3)
+        if cut:
+            e.remove(1.5, 2)
+        out = probe(Exporter().run(odd, e, info, s, False).output_path)
+        check(f"an odd-sized video can be saved on the CPU ({'cut' if cut else 'trim'})",
+              (out.width, out.height) == (320, 180))
+
+    named = os.path.join(d, "named.mkv")
+    subprocess.run(ff + ["-i", crash, "-map", "0:v", "-map", "0:a", "-map", "0:a", "-c", "copy", "-t", "8",
+                         "-metadata:s:a:0", "title=Game", "-metadata:s:a:1", "title=Mic", named], check=True)
+    info = probe(named); e = EditList(info.duration); e.remove(3, 5)
+    out = Exporter().run(named, e, info, s, False).output_path
+    titles = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+                             "stream_tags=title", "-of", "csv=p=0", out], capture_output=True, text=True)
+    check("a middle cut keeps the audio track names", titles.stdout.split() == ["Game", "Mic"])
+
+
 def main():
     s = Settings(encoder="x264")
+    check("times round up to the next minute", fmt_time(59.999, ms=True) == "1:00.00"
+          and fmt_time(3599.999, ms=True) == "1:00:00.00" and fmt_time(59.99, ms=True) == "0:59.99")
+    check("dates from another year say so", "2001" in fmt_when(1_000_000_000)
+          and str(time.localtime().tm_year) not in fmt_when(time.time()))
     with tempfile.TemporaryDirectory() as d:
         src = os.path.join(d, "clip.mp4")
         make_clip(src)
@@ -142,8 +201,11 @@ def main():
 
         # --- single trim, copy (not overwrite)
         e = EditList(info.duration); e.keep_only(2, 7)
-        prog = []
-        res = Exporter().run(src, e, info, s, overwrite=False, on_progress=prog.append)
+        prog, early = [], []
+        def progress(f):
+            prog.append(f); early.append(os.path.exists(os.path.join(d, "clip_trimmed.mp4")))
+        res = Exporter().run(src, e, info, s, overwrite=False, on_progress=progress)
+        check("a copy gets its name only once it's complete", not any(early))
         out = probe(res.output_path)
         check("single trim saves a copy", res.output_path.endswith("clip_trimmed.mp4")
               and Path(src).exists())
@@ -200,6 +262,15 @@ def main():
         check("blocked overwrite leaves the original and no temp file",
               abs(probe(held).duration - 10) < 0.3
               and not any("trimmy-tmp" in n for n in os.listdir(d)))
+
+        # --- the original is busy for a moment only (a virus scan, a thumbnail being made)
+        f = open(held, "rb")
+        def let_go(done):
+            if done == 1.0:
+                threading.Timer(0.5, f.close).start()
+        res = Exporter().run(held, e, info, s, overwrite=True, on_progress=let_go)
+        check("overwriting waits for a briefly busy original", res.overwrote
+              and abs(probe(held).duration - 5) < 0.3)
 
         # --- saving under a new name
         r = os.path.join(d, "renames"); os.mkdir(r)
@@ -265,6 +336,10 @@ def main():
         busy = os.path.join(d, "busy.trimmy-tmp.mp4")
         Path(stale).write_bytes(b"half an encode"); Path(busy).write_bytes(b"in progress")
         names = set(os.listdir(d))
+        remove_stale_temp_files(d)
+        check("a temp file from just now is left alone", set(os.listdir(d)) == names)
+        for f in (stale, busy):
+            os.utime(f, (time.time() - 300,) * 2)
         with open(busy, "rb"):
             remove_stale_temp_files(d)
             check("leftover temp file is removed, one in use is left alone",
@@ -369,6 +444,8 @@ def main():
             check("a failed encode leaves nothing behind", set(os.listdir(d)) == before)
         finally:
             exporter._video_args, exporter.nvenc_works = real_args, real_works
+
+        odd_file_checks(d, s)
 
     settings_checks()
     nvenc_checks()

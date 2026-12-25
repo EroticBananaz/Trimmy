@@ -20,15 +20,14 @@ _STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200]
 
 
 class Timeline(QWidget):
-    seekRequested = Signal(float, bool)      # time, final (True on mouse release)
+    seekRequested = Signal(float)
     trimInRequested = Signal(float)
     trimOutRequested = Signal(float)
     sectionToggleRequested = Signal(float)   # a time inside the double-clicked section
     dragStarted = Signal()                   # lets the editor take an undo snapshot
 
-    def __init__(self, accent: str):
+    def __init__(self):
         super().__init__()
-        self._accent = QColor(accent)
         self._dur = 0.0
         self._cuts: list[float] = []
         self._kept: list[tuple[float, float]] = []
@@ -74,27 +73,31 @@ class Timeline(QWidget):
     def paintEvent(self, _ev):
         if self._dur <= 0:
             return
+        accent, on_accent = QColor(theme.ACCENT), QColor(theme.ON_ACCENT)
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         track = QRectF(PAD, TRACK_TOP, self._span(), TRACK_H)
         shape = QPainterPath()
         shape.addRoundedRect(track, 7, 7)
-        p.fillPath(shape, QColor("#222226"))
+        p.fillPath(shape, QColor(theme.PANEL_HI))
 
         p.save()
         p.setClipPath(shape)
-        p.fillRect(track, QBrush(QColor("#33333a"), Qt.BDiagPattern))
-        tint = QColor(self._accent)
+        p.fillRect(track, QBrush(QColor(theme.GROOVE), Qt.BDiagPattern))
+        tint = QColor(accent)
         tint.setAlpha(70)
         for s, e in self._kept:
             r = QRectF(self._x(s), track.top(), self._x(e) - self._x(s), track.height())
+            p.fillRect(r, QColor(theme.PANEL_HI))       # stripes are for the cut parts only
             p.fillRect(r, tint)
-            p.fillRect(QRectF(r.left(), r.top(), r.width(), 3), self._accent)
-            p.fillRect(QRectF(r.left(), r.bottom() - 3, r.width(), 3), self._accent)
+            p.fillRect(QRectF(r.left(), r.top(), r.width(), 3), accent)
+            p.fillRect(QRectF(r.left(), r.bottom() - 3, r.width(), 3), accent)
         p.restore()
 
         # split markers
-        p.setPen(QPen(QColor(255, 255, 255, 140), 1.5))
+        mark = QColor(theme.TEXT)
+        mark.setAlpha(150)
+        p.setPen(QPen(mark, 1.5))
         for c in self._cuts:
             x = self._x(c)
             p.drawLine(QPointF(x, track.top() - 5), QPointF(x, track.bottom() + 5))
@@ -116,16 +119,16 @@ class Timeline(QWidget):
                 r = QRectF(x - HANDLE_W if left else x, track.top() - 6, HANDLE_W, TRACK_H + 12)
                 hp = QPainterPath()
                 hp.addRoundedRect(r, 4, 4)
-                p.fillPath(hp, self._accent)
-                p.setPen(QPen(QColor("#07140c"), 1.5))
+                p.fillPath(hp, accent)
+                p.setPen(QPen(on_accent, 1.5))
                 cx = r.center().x()
                 p.drawLine(QPointF(cx, r.center().y() - 6), QPointF(cx, r.center().y() + 6))
 
         # playhead
         x = self._x(self._playhead)
-        p.setPen(QPen(QColor("#ffffff"), 2))
+        p.setPen(QPen(QColor(theme.TEXT), 2))
         p.drawLine(QPointF(x, 10), QPointF(x, track.bottom() + 6))
-        p.setBrush(QColor("#ffffff"))
+        p.setBrush(QColor(theme.TEXT))
         p.setPen(Qt.NoPen)
         p.drawPolygon(QPolygonF([QPointF(x - 6, 4), QPointF(x + 6, 4), QPointF(x, 13)]))
 
@@ -149,25 +152,25 @@ class Timeline(QWidget):
             h = self._handles()
             self._grab = x - (h[0] if self._drag == "in" else h[1])
             self._press_x, self._moved = x, False
-        self._apply(x, final=False)
+        self._apply(x)
 
     def mouseMoveEvent(self, e):
         x = e.position().x()
         if self._drag:
-            self._apply(x, final=False)
+            self._apply(x)
         else:
             self.setCursor(Qt.SizeHorCursor if self._hit(x) != "scrub" else Qt.PointingHandCursor)
 
     def mouseReleaseEvent(self, e):
         if self._drag:
-            self._apply(e.position().x(), final=True)
+            self._apply(e.position().x())
             self._drag = None
 
     def mouseDoubleClickEvent(self, e):
         if e.button() == Qt.LeftButton and self._hit(e.position().x()) == "scrub":
             self.sectionToggleRequested.emit(self._t(e.position().x()))
 
-    def _apply(self, x: float, final: bool):
+    def _apply(self, x: float):
         if self._drag in ("in", "out"):
             if not self._moved and x != self._press_x:
                 self._moved = True
@@ -177,4 +180,4 @@ class Timeline(QWidget):
                 (self.trimInRequested if self._drag == "in" else self.trimOutRequested).emit(t)
         else:
             t = self._t(x)
-        self.seekRequested.emit(t, final)
+        self.seekRequested.emit(t)

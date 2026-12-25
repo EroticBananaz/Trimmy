@@ -30,7 +30,7 @@ def main():
     from .settings import Settings
     from .tools import find_ffmpeg, find_ffprobe
     from .ui.mainwindow import MainWindow
-    from .ui.theme import stylesheet
+    from .ui import theme
 
     setup_log()
     log.info("Trimmy started (Python %s)", sys.version.split()[0])
@@ -43,7 +43,7 @@ def main():
             settings.last_folder = str(videos)
     app = QApplication(sys.argv)
     app.setApplicationName("Trimmy")
-    app.setStyleSheet(stylesheet(settings.accent_color))
+    theme.apply(settings)
     from PySide6.QtGui import QIcon
     icon = Path(__file__).resolve().parent.parent / "assets" / "trimmy.png"
     if icon.exists():

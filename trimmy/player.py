@@ -52,6 +52,14 @@ class MpvPlayer:
         except Exception:  # noqa: BLE001
             return False
 
+    @property
+    def at_end(self) -> bool:
+        """On the last frame of the file, where mpv won't play on without a seek."""
+        try:
+            return bool(self._mpv.eof_reached)
+        except Exception:  # noqa: BLE001
+            return False
+
     def set_playing(self, playing: bool):
         self._mpv.pause = not playing
 
@@ -67,20 +75,14 @@ class MpvPlayer:
         except Exception:  # noqa: BLE001
             pass
 
-    def seek(self, t: float, exact: bool = True) -> bool:
-        """False if mpv refused, which it does until the file has loaded."""
-        flags = "absolute+exact" if exact else "absolute+keyframes"
+    def seek(self, t: float) -> bool:
+        """Go to the exact frame. Many seeks in a row (a drag) are fine: mpv finishes one,
+        then skips to the newest. False if it refused, which it does until the file has loaded."""
         try:
-            self._mpv.command("seek", f"{max(t, 0):.3f}", flags)
+            self._mpv.command("seek", f"{max(t, 0):.3f}", "absolute+exact")
             return True
         except Exception:  # noqa: BLE001
             return False
-
-    def step(self, forward: bool):
-        try:
-            self._mpv.command("frame-step" if forward else "frame-back-step")
-        except Exception:  # noqa: BLE001
-            pass
 
     def shutdown(self):
         try:
