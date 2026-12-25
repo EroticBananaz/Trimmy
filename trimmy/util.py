@@ -3,7 +3,7 @@ from datetime import datetime
 
 
 def fmt_time(s: float, ms: bool = False) -> str:
-    s = max(0.0, float(s))
+    s = max(0.0, round(float(s), 2) if ms else float(s))     # 59.999 is 1:00.00, not 0:60.00
     h, m, sec = int(s // 3600), int(s % 3600 // 60), s % 60
     secs = f"{sec:05.2f}" if ms else f"{int(sec):02d}"
     return f"{h}:{m:02d}:{secs}" if h else f"{m}:{secs}"
@@ -24,4 +24,5 @@ def fmt_when(ts: float) -> str:
         return f"Today, {clock}"
     if days == 1:
         return f"Yesterday, {clock}"
-    return f"{dt.strftime('%b')} {dt.day}, {clock}"
+    year = f" {dt.year}" if dt.year != now.year else ""
+    return f"{dt.strftime('%b')} {dt.day}{year}, {clock}"

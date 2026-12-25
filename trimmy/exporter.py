@@ -9,7 +9,8 @@
   each read with its own seek, and audio is re-encoded at a high bitrate so
   the joins are clean.
 - All audio tracks are preserved.
-- Overwrite: writes a temp file first and replaces the original only on success.
+- Every save writes a temp file first, which gets its real name (or replaces the
+  original) only on success.
 - A new name: the result gets that name. With overwrite, the original is deleted
   once the new file is in place. If nothing was trimmed the file is simply renamed
   (or copied), without re-encoding.
@@ -47,7 +48,8 @@ class ExportResult:
     overwrote: bool
 
 
-TEMP_MARK = ".trimmy-tmp"       # clip.mp4 is encoded to clip.trimmy-tmp.mp4 first
+TEMP_MARK = ".trimmy-tmp"       # clips are written to <process id>.trimmy-tmp.mp4 first
+TEMP_KEEP = 60                  # seconds a finished temp file may wait for its real name
 
 
 # ---------------------------------------------------------------- helpers
@@ -107,6 +109,12 @@ def clean_stem(text: str, suffix: str) -> str:
     return stem
 
 
+def _temp_path(src: str) -> str:
+    """Short, so a long clip name can't push it past Windows' limit, and different
+    for each Trimmy window."""
+    return str(Path(src).with_name(f"{os.getpid()}{TEMP_MARK}{output_suffix(src)}"))
+
+
 def renamed_path(src: str, stem: str) -> str:
     return str(Path(src).with_name(stem + output_suffix(src)))
 
@@ -159,12 +167,16 @@ def build_command(ffmpeg: str, src: str, dst: str, edit: EditList,
     cmd = [ffmpeg, "-hide_banner", "-y", "-loglevel", "error",
            "-progress", "pipe:1", "-nostats"]
     video = _video_args(encoder, info, settings)
+    # x264 can't encode an odd width or height, so those lose one row of pixels
+    even = "crop=trunc(iw/2)*2:trunc(ih/2)*2" if info.width % 2 or info.height % 2 else ""
 
     if len(ranges) == 1:
         r = ranges[0]
         # -ss before -i is frame-accurate when re-encoding.
         cmd += ["-ss", f"{r.start:.3f}", "-t", f"{r.length:.3f}", "-i", src,
                 "-map", "0:v:0", "-map", "0:a?"]
+        if even:
+            cmd += ["-vf", even]
         if can_overwrite(src):
             cmd += video + ["-c:a", "copy"]
             if Path(dst).suffix.lower() not in MP4_FAMILY:
@@ -185,9 +197,12 @@ def build_command(ffmpeg: str, src: str, dst: str, edit: EditList,
             labels += [f"[{i}:a:{j}]" for j in range(info.audio_streams)]
         outs = "[outv]" + "".join(f"[outa{j}]" for j in range(info.audio_streams))
         graph = "".join(labels) + f"concat=n={len(ranges)}:v=1:a={info.audio_streams}{outs}"
+        if even:
+            graph = graph.replace("[outv]", "[joined]") + f";[joined]{even}[outv]"
         cmd += ["-filter_complex", graph, "-map", "[outv]"]
         for j in range(info.audio_streams):
-            cmd += ["-map", f"[outa{j}]"]
+            # the filter drops the track's name ("Mic"), so take it from the source
+            cmd += ["-map", f"[outa{j}]", f"-map_metadata:s:a:{j}", f"0:s:a:{j}"]
         cmd += video
         if info.audio_streams:
             cmd += ["-c:a", "aac", "-b:a", "256k"]
@@ -229,11 +244,7 @@ class Exporter:
         if self._cancel.is_set():       # cancelled while the encoder was being checked
             raise ExportCancelled()
 
-        srcp = Path(src)
-        if overwrite:
-            dst = str(srcp.with_name(f"{srcp.stem}{TEMP_MARK}{srcp.suffix}"))
-        else:
-            dst = final or unique_copy_path(src)
+        dst = _temp_path(src)
 
         def encode(enc: str) -> tuple[int, list[str]]:
             cmd = build_command(ffmpeg, src, dst, edit, info, settings, enc)
@@ -261,13 +272,16 @@ class Exporter:
 
         if on_progress:
             on_progress(1.0)
-        if overwrite and final and not os.path.exists(final):
+        if not overwrite or (final and not os.path.exists(final)):
+            out = final or unique_copy_path(src)
             try:
-                os.rename(dst, final)
+                _when_released(lambda: os.rename(dst, out))
             except OSError as e:
                 _silent_remove(dst)
-                raise ExportError(f"Export succeeded but {Path(final).name} "
+                raise ExportError(f"Export succeeded but {Path(out).name} "
                                   f"couldn't be written: {e}")
+            if not overwrite:
+                return ExportResult(out, False)
             try:
                 delete_file(src)
             except OSError:
@@ -275,27 +289,25 @@ class Exporter:
                     f"The trim was saved as {Path(final).name}, but the original couldn't "
                     f"be deleted (is it open in another program?).")
             return ExportResult(final, True)
-        if overwrite:
+        try:
+            _when_released(lambda: os.replace(dst, src))
+        except OSError as e:
+            # Don't throw the finished encode away: keep it as a copy.
+            copy = unique_copy_path(src)
             try:
-                os.replace(dst, src)
-            except OSError as e:
-                # Don't throw the finished encode away: keep it as a copy.
-                copy = unique_copy_path(src)
-                try:
-                    os.replace(dst, copy)
-                except OSError:
-                    _silent_remove(dst)
-                    raise ExportError(
-                        f"Export succeeded but the original couldn't be replaced "
-                        f"(is it open in another program?): {e}")
+                os.replace(dst, copy)
+            except OSError:
+                _silent_remove(dst)
                 raise ExportError(
-                    f"The original couldn't be replaced (is it open in another "
-                    f"program?), so the trim was saved as a copy instead:\n"
-                    f"{Path(copy).name}")
-            if final:                         # only upper/lower case changes
-                os.rename(src, final)
-            return ExportResult(final or src, True)
-        return ExportResult(dst, False)
+                    f"Export succeeded but the original couldn't be replaced "
+                    f"(is it open in another program?): {e}")
+            raise ExportError(
+                f"The original couldn't be replaced (is it open in another "
+                f"program?), so the trim was saved as a copy instead:\n"
+                f"{Path(copy).name}")
+        if final:                         # only upper/lower case changes
+            _when_released(lambda: os.rename(src, final))
+        return ExportResult(final or src, True)
 
     def _encode(self, cmd: list[str], total: float, on_progress) -> tuple[int, list[str]]:
         """Run one ffmpeg command. Returns its exit code and its error output."""
@@ -332,8 +344,7 @@ class Exporter:
                 raise ExportError(f"The file couldn't be renamed (is it open in another "
                                   f"program?): {e}")
             return ExportResult(final, True)
-        p = Path(final)
-        tmp = str(p.with_name(f"{p.stem}{TEMP_MARK}{p.suffix}"))
+        tmp = _temp_path(src)
         try:
             total, done = max(os.path.getsize(src), 1), 0
             with open(src, "rb") as a, open(tmp, "wb") as b:
@@ -345,7 +356,7 @@ class Exporter:
                     if on_progress:
                         on_progress(done / total)
             shutil.copystat(src, tmp)
-            os.rename(tmp, final)
+            _when_released(lambda: os.rename(tmp, final))
         except OSError as e:
             _silent_remove(tmp)
             raise ExportError(f"The file couldn't be copied: {e}")
@@ -360,10 +371,13 @@ def is_temp_file(path: str | Path) -> bool:
 
 
 def remove_stale_temp_files(folder: str | Path) -> None:
-    """Delete temp files a crashed or killed export left behind. One that is
-    still being written is locked by ffmpeg, so the delete fails harmlessly."""
+    """Delete temp files a crashed or killed export left behind. One that is still
+    being written is locked by ffmpeg, so the delete fails harmlessly; one that was
+    just finished may be about to get its real name in another Trimmy window."""
+    old = time.time() - TEMP_KEEP
     try:
-        leftovers = [f for f in Path(folder).iterdir() if f.is_file() and is_temp_file(f)]
+        leftovers = [f for f in Path(folder).iterdir()
+                     if is_temp_file(f) and f.is_file() and f.stat().st_mtime < old]
     except OSError:
         return
     for f in leftovers:
