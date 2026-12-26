@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from ..settings import Settings
 from . import icons, theme, winframe
-from .editor import EditorView
+from .editor import EditorView, confirm_cancel_save
 from .logview import LogView
 from .picker import PickerView
 from .titlebar import TitleBar
@@ -122,6 +122,9 @@ class MainWindow(QWidget):
         self._log_view.activateWindow()
 
     def closeEvent(self, e):
+        if self.editor.exporting and not confirm_cancel_save(self):
+            e.ignore()
+            return
         self.editor.shutdown()
         self.picker.stop_loading()
         self._remember_geometry()

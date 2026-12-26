@@ -19,7 +19,8 @@ from ..player import MpvPlayer, PlayerUnavailable
 from ..probe import MediaInfo, probe
 from ..settings import Settings
 from ..util import fmt_size, fmt_time, fmt_when
-from . import icons, theme
+from ..waveform import WaveReader
+from . import icons, taskbar, theme
 from .timeline import Timeline
 from .widgets import ElidedLabel
 
@@ -118,12 +119,25 @@ def confirm_delete(parent: QWidget, path: str) -> bool:
     box = QMessageBox(QMessageBox.Warning, "Delete File",
                       "Are you sure you want to permanently delete this file?\n\n"
                       f"{Path(path).name}{details}", parent=parent)
-    yes, no = box.addButton(QMessageBox.Yes), box.addButton(QMessageBox.No)
+    return _answer(box, box.addButton(QMessageBox.Yes), box.addButton(QMessageBox.No))
+
+
+def confirm_cancel_save(parent: QWidget) -> bool:
+    """Asks before closing the window stops a save."""
+    box = QMessageBox(QMessageBox.Warning, "Still saving",
+                      "Your clip is still being saved.\n\nIf you close Trimmy now, the save is "
+                      "cancelled and your trim is lost.", parent=parent)
+    return _answer(box, box.addButton("Cancel save and close", QMessageBox.YesRole),
+                   box.addButton("Keep saving", QMessageBox.NoRole))
+
+
+def _answer(box: QMessageBox, yes: QPushButton, no: QPushButton) -> bool:
+    """Show a box whose yes button destroys something. True if that one was clicked."""
     for b, name in ((yes, "danger"), (no, "pill")):
         b.setObjectName(name)
         b.style().unpolish(b)                 # named after Qt styled it, so style again
         b.style().polish(b)
-    box.setDefaultButton(no)                  # so Enter or Esc never deletes
+    box.setDefaultButton(no)                  # so Enter or Esc never destroys
     box.setEscapeButton(no)
     box.exec()
     return box.clickedButton() is yes
@@ -176,6 +190,24 @@ class _ExportThread(QThread):
             self.failed.emit(f"Unexpected error: {e}")
 
 
+class _WaveThread(QThread):
+    ready = Signal(object, object)            # this thread, its loudness values
+
+    def __init__(self, path: str, duration: float):
+        super().__init__()
+        self.reader, self.args = WaveReader(), (path, duration)
+
+    def run(self):
+        try:
+            self.ready.emit(self, self.reader.run(*self.args))
+        except Exception:  # noqa: BLE001  (only a decoration is missing then)
+            log.exception("Couldn't read the sound of %s", self.args[0])
+
+    def stop(self):
+        self.reader.cancel()
+        self.wait()
+
+
 class EditorView(QWidget):
     backRequested = Signal()
     saved = Signal(str)                   # path of the saved file
@@ -197,6 +229,7 @@ class EditorView(QWidget):
         self._exporting = False
         self._thread: _ExportThread | None = None
         self._exporter: Exporter | None = None
+        self._wave: _WaveThread | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 6, 28, 16)
@@ -453,8 +486,33 @@ class EditorView(QWidget):
             self._apply_audio()
         if self.player:
             self.player.load(path)
+        self._start_wave()
         self._timer.start()
         self.setFocus()
+
+    # Reading the sound keeps the file open, so it has to stop wherever the player lets go.
+    def _start_wave(self):
+        self._stop_wave()
+        self.timeline.set_wave([])
+        if self.info.audio_streams:
+            self._wave = _WaveThread(self.path, self.info.duration)
+            self._wave.ready.connect(self._wave_ready)
+            self._wave.start()
+
+    def _stop_wave(self):
+        if self._wave:
+            self._wave.stop()
+            self._wave = None
+
+    def _wave_ready(self, thread: _WaveThread, levels: list[float]):
+        if thread is self._wave:              # not one from a clip that was open before
+            self.timeline.set_wave(levels)
+
+    def _let_go(self):
+        """Close the open file, so it can be replaced or deleted."""
+        self._stop_wave()
+        if self.player:
+            self.player.unload()
 
     def _sync_overwrite(self):
         """.webm clips are saved as .mp4, so they can't replace the original."""
@@ -472,8 +530,7 @@ class EditorView(QWidget):
         if self._exporting:
             return
         self._timer.stop()
-        if self.player:
-            self.player.unload()
+        self._let_go()
         self.backRequested.emit()
 
     def shutdown(self):
@@ -487,6 +544,7 @@ class EditorView(QWidget):
             # No time limit: quitting with the thread alive would crash, and a
             # cancelled export ends as soon as ffmpeg (or the encoder check) does.
             self._thread.wait()
+        self._stop_wave()
         if self.player:
             self.player.shutdown()
 
@@ -535,10 +593,10 @@ class EditorView(QWidget):
                 self._refresh()
 
     def mark_in(self):
-        self._mark(self.edit.set_in)
+        self._mark(self.edit.start_at)
 
     def mark_out(self):
-        self._mark(self.edit.set_out)
+        self._mark(self.edit.end_at)
 
     def split(self):
         t = self._playhead
@@ -700,8 +758,7 @@ class EditorView(QWidget):
         path = self.path
         if not confirm_delete(self, path) or self.path != path:
             return
-        if self.player:
-            self.player.unload()
+        self._let_go()
         try:
             delete_file(path)
         except OSError as e:
@@ -743,17 +800,21 @@ class EditorView(QWidget):
             self.settings.save()
         if self.player:
             self._pause()
-            if overwrite:
-                self.player.unload()     # release the file so it can be replaced
+        if overwrite:
+            self._let_go()
         self._set_exporting(True)
         self._exporter = Exporter()
         self._thread = _ExportThread(self._exporter, self.path, self.edit, self.info,
                                      self.settings, overwrite, new_stem)
-        self._thread.progress.connect(lambda f: self.progress.setValue(int(f * 1000)))
+        self._thread.progress.connect(self._show_progress)
         self._thread.succeeded.connect(self._export_done)
         self._thread.failed.connect(self._export_failed)
         self._thread.cancelled.connect(self._export_cancelled)
         self._thread.start()
+
+    def _show_progress(self, fraction: float):
+        self.progress.setValue(int(fraction * 1000))
+        taskbar.show_progress(int(self.window().winId()), fraction)
 
     def _cancel_export(self):
         if self._exporter:
@@ -772,21 +833,26 @@ class EditorView(QWidget):
         self.name_edit.setEnabled(not on)
         self.delete_btn.setEnabled(not on)
         if on:
-            self.progress.setValue(0)
+            self._show_progress(0.0)
             self.status.hide()
+        else:
+            taskbar.show_progress(int(self.window().winId()), None)
         self._refresh()
 
     def _export_done(self, out_path: str):
         self._set_exporting(False)
         self._timer.stop()
-        if self.player:
-            self.player.unload()
+        self._let_go()
         self.saved.emit(out_path)
 
     def _restore_player(self):
-        if self.player and Path(self.path).exists():
+        if not Path(self.path).exists():
+            return
+        if self.player:
             self._reset_sync()
             self.player.load(self.path, at=self._playhead)
+        if not self._wave:                    # it was stopped to let go of the file
+            self._start_wave()
 
     def _export_failed(self, msg: str):
         self._set_exporting(False)

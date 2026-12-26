@@ -7,6 +7,7 @@ from pathlib import Path
 from trimmy import exporter
 from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_command, choose_encoder,
                              clean_stem, remove_stale_temp_files, unique_copy_path)
+from trimmy.waveform import WaveReader
 from trimmy.models import EditList, Range
 from trimmy.probe import MediaInfo, probe
 from trimmy.settings import Settings
@@ -198,6 +199,33 @@ def main():
         check("cut then restore keeps the trim", e.kept == [Range(1, 9)])
         snap = e.snapshot(); e.set_in(3); e.load(snap); e.remove(0, 4); e.restore_within_trim(0, 4)
         check("snapshot carries the trim", e.kept == [Range(1, 9)])
+
+        e = EditList(10); e.keep_only(2, 4); e.start_at(6)
+        check("start past the end handle moves that handle to the end", e.kept == [Range(6, 10)])
+        e = EditList(10); e.keep_only(6, 8); e.end_at(3)
+        check("end before the start handle moves that handle to the start", e.kept == [Range(0, 3)])
+        e = EditList(10); e.keep_only(2, 4); e.start_at(4)
+        check("start exactly on the end handle counts as past it", e.kept == [Range(4, 10)])
+        e = EditList(10); e.start_at(10); e.end_at(0)
+        check("no start at the very end, no end at the very start", e.is_untouched)
+        e = EditList(10); e.remove(4, 5); e.start_at(2); e.end_at(8)
+        check("start and end inside the clip keep a middle cut", e.kept == [Range(2, 4), Range(5, 8)])
+
+        # --- waveform: silent, loud, then no sound for the last part
+        wave = os.path.join(d, "wave.mkv")
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=s=64x64:d=8",
+                        "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*440*t)*gte(t,2)':d=6", wave],
+                       check=True, stdin=subprocess.DEVNULL)
+        lv = WaveReader().run(wave, 8.0)
+        def mean(a, b):
+            part = lv[int(len(lv) * a / 8):int(len(lv) * b / 8)]
+            return sum(part) / len(part)
+        check("the waveform follows the sound", len(lv) == 2000 and mean(0, 1.9) < 0.02
+              and mean(2.1, 5.9) > 0.8 and mean(6.1, 8) == 0)
+        check("an unreadable file has no waveform", WaveReader().run(os.path.join(d, "no.mp4"), 5) == [])
+        wr = WaveReader(); wr.cancel()
+        check("a cancelled waveform is empty", wr.run(wave, 8.0) == [])
+        os.remove(wave)
 
         # --- single trim, copy (not overwrite)
         e = EditList(info.duration); e.keep_only(2, 7)

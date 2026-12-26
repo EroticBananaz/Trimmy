@@ -8,8 +8,9 @@ import time
 from datetime import date
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
+from PySide6.QtCore import (QMimeData, QObject, QRunnable, QSize, Qt, QThreadPool, QTimer, QUrl,
+                            Signal)
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (QFileDialog, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QPushButton, QScrollArea, QStyle, QStyleOption, QVBoxLayout,
                                QWidget)
@@ -50,6 +51,13 @@ def show_in_folder(path: str) -> None:
     """Open File Explorer with the file selected."""
     # one string: Explorer needs the quotes around the path only, not the whole argument
     subprocess.Popen(f'explorer /select,"{os.path.normpath(path)}"')
+
+
+def copy_file(path: str) -> None:
+    """Put the file itself on the clipboard, as Ctrl+C in File Explorer does."""
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(path)])
+    QGuiApplication.clipboard().setMimeData(mime)
 
 
 def _rounded(px: QPixmap, radius: int = 8) -> QPixmap:
@@ -268,6 +276,12 @@ class PickerView(QWidget):
         head.addWidget(self.today)
         head.addStretch()
         head.addWidget(self.toast)
+        self.copy_btn = QPushButton("Copy file")
+        self.copy_btn.setObjectName("ghost")
+        self.copy_btn.setToolTip("Copy the clip, to paste it into Discord or a folder")
+        self.copy_btn.setCursor(Qt.PointingHandCursor)
+        self.copy_btn.clicked.connect(self._copy_saved)
+        self.copy_btn.hide()
         self.show_btn = QPushButton("Show in folder")
         self.show_btn.setObjectName("ghost")
         self.show_btn.setCursor(Qt.PointingHandCursor)
@@ -278,6 +292,7 @@ class PickerView(QWidget):
         self._toast_timer.setSingleShot(True)
         self._toast_timer.setInterval(8000)
         self._toast_timer.timeout.connect(lambda: self.show_toast(""))
+        head.addWidget(self.copy_btn)
         head.addWidget(self.show_btn)
         root.addLayout(head)
 
@@ -300,12 +315,23 @@ class PickerView(QWidget):
 
     # ---- actions -------------------------------------------------------
     def show_toast(self, text: str, path: str = ""):
-        """A short message; with a path, also a button that shows the file in Explorer."""
+        """A short message; with a path, also buttons to copy that file or show it in Explorer."""
         self.toast.setText(text)
         self._toast_path = path
+        self.copy_btn.setVisible(bool(path))
         self.show_btn.setVisible(bool(path))
         if text:
             self._toast_timer.start()
+
+    def _copy_saved(self):
+        path = self._toast_path
+        try:
+            size = fmt_size(os.stat(path).st_size)    # Discord has a size limit
+        except OSError:
+            self.show_toast("That file is gone")
+            return
+        copy_file(path)
+        self.show_toast(f"Copied ({size}). Paste it with Ctrl+V", path)
 
     def browse(self):
         start = self.path_edit.text() or str(Path.home())

@@ -16,6 +16,7 @@ from trimmy.settings import THEMES, Settings
 from trimmy.ui.mainwindow import MainWindow
 from trimmy.ui.picker import prune_thumbs, thumbs_dir
 import trimmy.ui.editor as editor_mod
+import trimmy.ui.mainwindow as mainwindow_mod
 import trimmy.ui.picker as picker_mod
 import trimmy.ui.titlebar as titlebar_mod
 from trimmy.ui import icons, theme
@@ -215,6 +216,14 @@ def main():
         check("setting the start twice is one undo step", once == n + 1 and len(ed._undo) == once)
         ed.undo()
 
+        # Q past the end handle, as one undo step
+        ed.edit.keep_only(5, 10); ed._refresh(); ed._seek(20); n = len(ed._undo); ed.mark_in()
+        check("Q past the end handle keeps from there to the end", len(ed._undo) == n + 1
+              and [(r.start, r.end) for r in ed.edit.kept] == [(20, ed.edit.duration)])
+        ed._restore(state); ed._undo.clear(); ed._seek(12.5); wait(100)
+
+        check("the waveform is on the timeline", len(ed.timeline._wave) > 1000)
+
         # themes: switching repaints everything at once and is remembered
         check("the theme list matches the settings", THEMES == tuple(theme.NAMES) == tuple(theme._COLORS))
         def contrast(a, b):
@@ -359,6 +368,10 @@ def main():
         at = ed._playhead; ed.nudge(1.0)
         check("nudge is ignored while saving", ed._exporting and ed._playhead == at)
         check("a file dropped while saving is refused", not drop(w, clips[1]) and ed.path == clips[0])
+        asked, real_ask = [], mainwindow_mod.confirm_cancel_save
+        mainwindow_mod.confirm_cancel_save = lambda parent: bool(asked.append(1))
+        check("closing during a save asks, and can keep saving",
+              not w.close() and asked == [1] and w.isVisible() and ed._exporting)
         for _ in range(100):
             wait(100)
             if got: break
@@ -379,6 +392,11 @@ def main():
         check("Show in folder points at the saved file",
               len(shown) == 1 and os.path.samefile(shown[0], out))
         picker_mod.show_in_folder = real_show
+        w.picker.copy_btn.click()
+        urls = QApplication.clipboard().mimeData().urls()
+        check("Copy file puts the saved file on the clipboard and says so", len(urls) == 1
+              and os.path.samefile(urls[0].toLocalFile(), out)
+              and w.picker.toast.text().startswith("Copied (") and w.picker.show_btn.isVisible())
         launched = []
         real_popen, picker_mod.subprocess.Popen = picker_mod.subprocess.Popen, launched.append
         picker_mod.show_in_folder("C:/my clips/a, b.mp4")
@@ -386,13 +404,16 @@ def main():
         check("Explorer gets the quoted path", launched == ['explorer /select,"C:\\my clips\\a, b.mp4"'])
         w.picker._toast_timer.timeout.emit()
         check("the button goes away with the message",
-              not w.picker.toast.text() and not w.picker.show_btn.isVisible())
+              not w.picker.toast.text() and not w.picker.show_btn.isVisible()
+              and not w.picker.copy_btn.isVisible())
         w.picker.show_toast("Saved 2108.26_trimmed.mp4", str(out))
         wait(2500); w.grab().save(str(shots / "picker_after.png"))
         # remembered window size
         w.resize(1010, 700)
         w.close()
         saved = Settings.load()
+        check("closing without a save doesn't ask", asked == [1])
+        mainwindow_mod.confirm_cancel_save = real_ask
         check("window size saved on close", (saved.win_w, saved.win_h) == (1010, 700))
         w2 = MainWindow(saved); w2.show_with_saved_state(); wait(200)
         check("window size restored", (w2.width(), w2.height()) == (1010, 700))
@@ -606,6 +627,7 @@ def main():
         for h in list(trimmy_log.log.handlers):      # release trimmy.log before cleanup
             h.close(); trimmy_log.log.removeHandler(h)
         sys.excepthook = sys.__excepthook__
+    QApplication.clipboard().clear()             # the offscreen one crashes if it outlives Qt
     print(f"Screenshots: {shots}")
     sys.exit(1 if check.failed else 0)
 

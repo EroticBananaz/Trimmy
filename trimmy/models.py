@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 MIN_RANGE = 0.05  # ranges shorter than this (seconds) are dropped
+MIN_TRIM = 0.1    # the start and end handles stay this far apart (seconds)
 
 
 @dataclass(frozen=True)
@@ -98,7 +99,7 @@ class EditList:
             self.trim_in, self.trim_out = t, self.duration
             return
         start, end = self._ranges[0].start, self._ranges[-1].end
-        t = min(t, end - 0.1)
+        t = min(t, end - MIN_TRIM)
         self.trim_in = t
         if t < start:
             self.restore(t, start)
@@ -113,12 +114,27 @@ class EditList:
             self.trim_in, self.trim_out = 0.0, t
             return
         start, end = self._ranges[0].start, self._ranges[-1].end
-        t = max(t, start + 0.1)
+        t = max(t, start + MIN_TRIM)
         self.trim_out = t
         if t > end:
             self.restore(end, t)
         else:
             self.remove(t, self.duration)
+
+    def start_at(self, t: float) -> None:
+        """Start the clip here. Unlike set_in, a point past the end handle moves that
+        handle to the end of the clip. Does nothing if no clip would be left."""
+        if self.duration - t >= MIN_TRIM:
+            if self._ranges and t > self._ranges[-1].end - MIN_TRIM:
+                self.set_out(self.duration)
+            self.set_in(t)
+
+    def end_at(self, t: float) -> None:
+        """End the clip here; the mirror image of start_at."""
+        if t >= MIN_TRIM:
+            if self._ranges and t < self._ranges[0].start + MIN_TRIM:
+                self.set_in(0.0)
+            self.set_out(t)
 
     def reset(self) -> None:
         self._ranges = [Range(0.0, self.duration)]

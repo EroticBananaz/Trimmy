@@ -31,6 +31,7 @@ class Timeline(QWidget):
         self._dur = 0.0
         self._cuts: list[float] = []
         self._kept: list[tuple[float, float]] = []
+        self._wave: list[float] = []
         self._playhead = 0.0
         self._drag: str | None = None
         self._grab = self._press_x = 0.0
@@ -48,6 +49,11 @@ class Timeline(QWidget):
         self._dur, self._cuts, self._kept = float(duration), list(cuts), list(kept)
         if playhead is not None:
             self._playhead = playhead
+        self.update()
+
+    def set_wave(self, levels: list[float]):
+        """Loudness from start to end, 0 to 1; empty for none."""
+        self._wave = levels
         self.update()
 
     def set_playhead(self, t: float):
@@ -92,6 +98,8 @@ class Timeline(QWidget):
             p.fillRect(r, tint)
             p.fillRect(QRectF(r.left(), r.top(), r.width(), 3), accent)
             p.fillRect(QRectF(r.left(), r.bottom() - 3, r.width(), 3), accent)
+        if self._wave:
+            self._paint_wave(p, track)
         p.restore()
 
         # split markers
@@ -131,6 +139,22 @@ class Timeline(QWidget):
         p.setBrush(QColor(theme.TEXT))
         p.setPen(Qt.NoPen)
         p.drawPolygon(QPolygonF([QPointF(x - 6, 4), QPointF(x + 6, 4), QPointF(x, 13)]))
+
+    def _paint_wave(self, p: QPainter, track: QRectF):
+        """A faint shape along the middle of the track, higher where it's louder."""
+        n = min(len(self._wave), max(2, int(track.width() / 3)))       # a point every 3 pixels
+        size = len(self._wave) / n
+        mid, half = track.center().y(), track.height() / 2 - 7
+        top = []
+        for i in range(n):
+            part = self._wave[int(i * size):max(int((i + 1) * size), int(i * size) + 1)]
+            top.append(QPointF(track.left() + (i + 0.5) / n * track.width(),
+                               mid - 0.5 - half * sum(part) / len(part)))
+        color = QColor(theme.TEXT)
+        color.setAlpha(60)
+        p.setPen(Qt.NoPen)
+        p.setBrush(color)
+        p.drawPolygon(QPolygonF(top + [QPointF(q.x(), 2 * mid - q.y()) for q in reversed(top)]))
 
     # ---- mouse ---------------------------------------------------------
     def _hit(self, x: float) -> str:
