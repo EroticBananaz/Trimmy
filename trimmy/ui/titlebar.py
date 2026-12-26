@@ -113,14 +113,14 @@ class TitleBar(QWidget):
     def _btn(self, name, obj, slot):
         b = QPushButton()
         b.setObjectName(obj)
-        icons.put(b, name, "MUTED", 16)
+        icons.put(b, name, "MUTED", 18)
         b.setFixedSize(46, 42)
         b.setFocusPolicy(Qt.NoFocus)
         b.clicked.connect(slot)
         return b
 
     def set_maximized(self, maximized: bool):
-        icons.put(self._max, "restore" if maximized else "maximize", "MUTED", 16)
+        icons.put(self._max, "restore" if maximized else "maximize", "MUTED", 18)
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton and self._win.windowHandle():

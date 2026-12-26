@@ -33,11 +33,12 @@ BG = PANEL = PANEL_HI = BORDER = GROOVE = GROOVE_HI = WELL = TEXT = MUTED = ACCE
 ON_ACCENT = ""           # text and icons on top of ACCENT
 
 _QSS = """
-* { font-family: "Segoe UI", sans-serif; font-size: 10pt; }
+* { font-family: "Segoe UI", sans-serif; font-size: 11pt; }
 QWidget { background: @BG@; color: @TEXT@; }
 QLabel { background: transparent; }
 QLabel#muted { color: @MUTED@; }
 QLabel#title { font-size: 12pt; font-weight: 600; }
+QCheckBox { font-size: 10pt; }
 QLabel#toast { color: @ACCENT@; font-weight: 600; }
 QToolTip { background: @PANEL_HI@; color: @TEXT@; border: 1px solid @BORDER@; padding: 4px 8px; }
 
@@ -63,9 +64,9 @@ QPushButton#winbtn { border-radius: 0px; padding: 0px; }
 QPushButton#winbtn:hover { background: @PANEL_HI@; }
 QPushButton#closebtn { border-radius: 0px; padding: 0px; }
 QPushButton#closebtn:hover { background: #c42b1c; }
-QPushButton#version { color: @MUTED@; font-size: 9pt; padding: 4px 8px; margin-left: 2px;
+QPushButton#version { color: @MUTED@; font-size: 10pt; padding: 4px 8px; margin-left: 2px;
                       border-radius: 6px; }
-QPushButton#update { color: @ACCENT@; font-size: 9pt; font-weight: 600; padding: 4px 8px;
+QPushButton#update { color: @ACCENT@; font-size: 10pt; font-weight: 600; padding: 4px 8px;
                      margin-left: 2px; border-radius: 6px; }
 QPushButton#update:hover, QPushButton#version:hover { background: @PANEL_HI@; }
 QPushButton#count { color: @TEXT@; background: @PANEL@; border: 1px solid @BORDER@;
@@ -100,7 +101,7 @@ QSlider::handle:horizontal { background: @TEXT@; width: 12px; height: 12px; marg
 QSlider::handle:horizontal:hover { background: @ACCENT@; }
 
 QPlainTextEdit#log { background: @PANEL@; border: 1px solid @BORDER@; border-radius: 12px;
-                     padding: 8px; font-family: Consolas, monospace; font-size: 9pt;
+                     padding: 8px; font-family: Consolas, monospace; font-size: 10pt;
                      selection-background-color: rgba(@ACCENT_RGB@, 0.35); }
 QDialog { background: @BG@; }
 

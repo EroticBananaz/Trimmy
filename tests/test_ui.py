@@ -451,8 +451,9 @@ def main():
         QTest.mouseClick(e2.timeline, Qt.LeftButton, Qt.NoModifier, QPoint(300, 40))
         check("a click elsewhere leaves the box too", not box.hasFocus())
         # a very long name is shortened instead of pushing the buttons out of the window
-        full = e2.title.text(); e2.title.setText("long name " * 25)
-        check("a long name doesn't widen the window", e2.minimumSizeHint().width() <= 900)
+        full = e2.title.text(); width = e2.minimumSizeHint().width()
+        e2.title.setText("long name " * 25)
+        check("a long name doesn't widen the window", e2.minimumSizeHint().width() == width)
         e2.title.setText(full)
         # a name that couldn't be typed is no problem as long as it's left alone
         path = e2.path

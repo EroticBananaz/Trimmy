@@ -260,7 +260,7 @@ class PickerView(QWidget):
         # "newest 25 ⌄", drawn like a drop-down box: click to choose how many clips to show
         self.count_btn = QPushButton()
         self.count_btn.setObjectName("count")
-        icons.put(self.count_btn, "chevron-down", "MUTED", 16)
+        icons.put(self.count_btn, "chevron-down", "MUTED", 18)
         self.count_btn.setLayoutDirection(Qt.RightToLeft)       # the arrow after the text
         self.count_btn.setCursor(Qt.PointingHandCursor)
         self.count_btn.setFocusPolicy(Qt.NoFocus)

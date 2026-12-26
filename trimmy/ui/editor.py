@@ -325,7 +325,7 @@ class EditorView(QWidget):
 
         # bottom bar
         bottom = QHBoxLayout()
-        self.hint = QLabel("Space play  ·  A / D step  ·  Q / E set start / end  ·  S split  ·  X cut section  ·  Ctrl+Z undo")
+        self.hint = QLabel("Space play  ·  A / D step  ·  Q / E start / end  ·  S split  ·  X cut  ·  Ctrl+Z undo")
         self.hint.setObjectName("muted")
         self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # gives way first
         self.progress = QProgressBar()

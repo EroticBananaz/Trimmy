@@ -15,7 +15,7 @@ from . import theme
 
 PAD = 16
 HANDLE_W = 11
-TRACK_TOP, TRACK_H = 22, 40
+TRACK_TOP, TRACK_H = 22, 56
 _STEPS = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200]
 
 
@@ -36,7 +36,7 @@ class Timeline(QWidget):
         self._drag: str | None = None
         self._grab = self._press_x = 0.0
         self._moved = False
-        self.setMinimumHeight(96)
+        self.setMinimumHeight(116)
         self.setMouseTracking(True)
         self.setAttribute(Qt.WA_OpaquePaintEvent, False)
 
@@ -117,7 +117,7 @@ class Timeline(QWidget):
         while t <= self._dur + 1e-6:
             x = self._x(t)
             p.drawLine(QPointF(x, track.bottom() + 6), QPointF(x, track.bottom() + 10))
-            p.drawText(QRectF(x - 40, track.bottom() + 12, 80, 16), Qt.AlignCenter, fmt_time(t))
+            p.drawText(QRectF(x - 40, track.bottom() + 11, 80, 20), Qt.AlignCenter, fmt_time(t))
             t += step
 
         # trim handles
