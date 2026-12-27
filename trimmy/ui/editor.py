@@ -6,13 +6,14 @@ import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPointF, QSize, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
+from PySide6.QtGui import QColor, QImage, QKeySequence, QPainter, QPainterPath, QPen, QShortcut
 from PySide6.QtWidgets import (QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QLineEdit,
                                QMessageBox, QProgressBar, QPushButton, QSizePolicy, QSlider,
                                QStyle, QVBoxLayout, QWidget)
 
 from ..exporter import (ExportCancelled, ExportError, Exporter, can_overwrite, clean_stem,
-                        delete_file, name_taken, output_suffix, renamed_path)
+                        delete_file, name_taken, output_suffix, renamed_path,
+                        screenshot_path)
 from ..log import log
 from ..models import EditList
 from ..player import MpvPlayer, PlayerUnavailable
@@ -167,16 +168,17 @@ class _ExportThread(QThread):
     failed = Signal(str)
     cancelled = Signal()
 
-    def __init__(self, exporter, src, edit, info, settings, overwrite, new_stem=None):
+    def __init__(self, exporter, src, edit, info, settings, overwrite, new_stem=None,
+                 no_audio=False):
         super().__init__()
-        self.new_stem = new_stem
+        self.new_stem, self.no_audio = new_stem, no_audio
         self.exporter, self.args = exporter, (src, edit, info, settings, overwrite)
 
     def run(self):
         started = time.monotonic()
         try:
             res = self.exporter.run(*self.args, on_progress=self.progress.emit,
-                                    new_stem=self.new_stem)
+                                    new_stem=self.new_stem, no_audio=self.no_audio)
             log.info("Saved %s in %.1fs", res.output_path, time.monotonic() - started)
             self.succeeded.emit(res.output_path)
         except ExportCancelled:
@@ -287,7 +289,8 @@ class EditorView(QWidget):
         self.play_btn.setFixedSize(38, 38)
         self.play_btn.setCursor(Qt.PointingHandCursor)
         self.play_btn.setFocusPolicy(Qt.NoFocus)
-        self.play_btn.setToolTip("Play / pause (Space, or click the video)")
+        self.play_btn.setToolTip("Play / pause (Space, or click the video)\n"
+                                 "Play from the start handle (Shift+Space)")
         self.play_btn.clicked.connect(self.toggle_play)
         self.step_fwd = self._icon_btn("step-fwd", "+0.05 (D)", lambda: self.step(True))
         self.time_lbl = QLabel("0:00.00 / 0:00")
@@ -299,6 +302,9 @@ class EditorView(QWidget):
         tr.addStretch()
         tr.addWidget(self.keep_lbl)
         tr.addSpacing(18)
+        self.shot_btn = self._icon_btn("camera", "Save this frame as a picture next to the clip, and copy it",
+                                       self.screenshot)
+        tr.addWidget(self.shot_btn)
         self.mute_btn = self._icon_btn("volume-2", "Mute (M)", self.toggle_mute)
         self.volume = ClickSlider(Qt.Horizontal)
         self.volume.setRange(0, 100)
@@ -325,7 +331,7 @@ class EditorView(QWidget):
 
         # bottom bar
         bottom = QHBoxLayout()
-        self.hint = QLabel("Space play  ·  A / D step  ·  Q / E start / end  ·  S split  ·  X cut  ·  Ctrl+Z undo")
+        self.hint = QLabel("Space play  ·  A / D step  ·  Q / E trim  ·  S split  ·  X cut")
         self.hint.setObjectName("muted")
         self.hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # gives way first
         self.progress = QProgressBar()
@@ -345,6 +351,9 @@ class EditorView(QWidget):
                                   "Overwrite unchecked: the original is kept.")
         self.name_suffix = QLabel("")
         self.name_suffix.setObjectName("muted")
+        self.no_audio = CheckBox("No audio")
+        self.no_audio.setToolTip("Checked: the saved clip has no sound.\n"
+                                 "Unchecked again for every clip you open.")
         self.overwrite = CheckBox("Overwrite?")
         self.overwrite.setChecked(settings.overwrite)
         self.save_btn = QPushButton("  Save")
@@ -366,6 +375,8 @@ class EditorView(QWidget):
         bottom.addWidget(self.name_edit)
         bottom.addWidget(self.name_suffix)
         bottom.addSpacing(14)
+        bottom.addWidget(self.no_audio)
+        bottom.addSpacing(14)
         bottom.addWidget(self.overwrite)
         bottom.addSpacing(14)
         bottom.addWidget(self.cancel_btn)
@@ -377,7 +388,7 @@ class EditorView(QWidget):
         self._timer.timeout.connect(self._tick)
 
         # A, D, Q, E and X are there so everything can be done with the left hand
-        for keys, fn in (("Space", self.toggle_play),
+        for keys, fn in (("Space", self.toggle_play), ("Shift+Space", self.play_from_start),
                          ("A", lambda: self.step(False)), ("D", lambda: self.step(True)),
                          ("Shift+A", lambda: self.nudge(-LONG_STEP)), ("Shift+D", lambda: self.nudge(LONG_STEP)),
                          ("Q", self.mark_in), ("E", self.mark_out),
@@ -392,7 +403,7 @@ class EditorView(QWidget):
                          ("Down", lambda: self._bump_volume(-5)), ("Ctrl+S", self.save), ("Escape", self.go_back)):
             # holding a key repeats a step, but mustn't flip play or a cut on and off
             QShortcut(QKeySequence(keys), self, activated=fn,
-                      autoRepeat=keys not in ("Space", "S", "X", "Delete", "M", "Shift+S", "Ctrl+S"))
+                      autoRepeat=keys not in ("Space", "Shift+Space", "S", "X", "Delete", "M", "Shift+S", "Ctrl+S"))
 
     def _icon_btn(self, name, tip, slot):
         b = QPushButton()
@@ -470,6 +481,8 @@ class EditorView(QWidget):
         self.details.setText(f"{self.info.width}×{self.info.height}  ·  {self.info.fps:.0f} fps")
         log.info("Opened %s (%dx%d, %.2f fps, %.1fs, %d audio)", path, self.info.width,
                  self.info.height, self.info.fps, self.info.duration, self.info.audio_streams)
+        self.no_audio.setChecked(False)
+        self.no_audio.setEnabled(bool(self.info.audio_streams))
         self.edit = EditList(self.info.duration)
         self.cuts, self._undo, self._redo = [], [], []
         self._playhead = 0.0
@@ -692,11 +705,19 @@ class EditorView(QWidget):
                 nxt = next((r.start for r in self.edit.kept if r.start > self._playhead),
                            self.edit.kept[0].start)
                 self._seek(nxt)
-            self.player.set_playing(True)
-            self._was_playing = True
-            self._set_play_icon(True)
+            self._play()
         else:
             self._pause()
+
+    def play_from_start(self):
+        if self.player and not self._exporting and self.edit.kept:
+            self._seek(self.edit.kept[0].start)
+            self._play()
+
+    def _play(self):
+        self.player.set_playing(True)
+        self._was_playing = True
+        self._set_play_icon(True)
 
     def step(self, forward: bool):
         if self.player and not self._exporting:
@@ -748,6 +769,22 @@ class EditorView(QWidget):
         if abs(t - self._playhead) > 1e-3:
             self._show_playhead(t)
 
+    def screenshot(self):
+        if not self.player or self._exporting:
+            return
+        path = screenshot_path(self.path, self._playhead)
+        try:
+            self.player.screenshot(path)
+        except Exception as e:  # noqa: BLE001
+            log.error("Couldn't save the picture %s: %s", path, e)
+            self.flash("The picture couldn't be saved")
+            return
+        log.info("Saved picture %s", path)
+        image = QImage(path)
+        if not image.isNull():
+            QApplication.clipboard().setImage(image)
+        self.flash(f"{'Saved' if image.isNull() else 'Saved and copied'} {Path(path).name}")
+
     # ---- deleting ------------------------------------------------------
     def delete_clip(self):
         """Delete the open file for good, after asking."""
@@ -789,7 +826,8 @@ class EditorView(QWidget):
         except ValueError as e:
             self.flash(str(e))
             return
-        if self.edit.is_untouched and not new_stem:
+        no_audio = self.no_audio.isChecked()
+        if self.edit.is_untouched and not new_stem and not no_audio:
             self.flash("Nothing trimmed yet")
             return
         if new_stem and name_taken(self.path, new_stem, overwrite):
@@ -805,7 +843,7 @@ class EditorView(QWidget):
         self._set_exporting(True)
         self._exporter = Exporter()
         self._thread = _ExportThread(self._exporter, self.path, self.edit, self.info,
-                                     self.settings, overwrite, new_stem)
+                                     self.settings, overwrite, new_stem, no_audio)
         self._thread.progress.connect(self._show_progress)
         self._thread.succeeded.connect(self._export_done)
         self._thread.failed.connect(self._export_failed)
@@ -829,6 +867,8 @@ class EditorView(QWidget):
         self.cancel_btn.setEnabled(True)
         self.save_btn.setVisible(not on)
         self.overwrite.setEnabled(not on and can_overwrite(self.path))
+        self.no_audio.setEnabled(not on and bool(self.info.audio_streams))
+        self.shot_btn.setEnabled(not on)
         self.timeline.setEnabled(not on)
         self.name_edit.setEnabled(not on)
         self.delete_btn.setEnabled(not on)

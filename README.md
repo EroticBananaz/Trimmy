@@ -15,7 +15,8 @@ save. Saving is fast on an NVIDIA GPU, and every cut lands exactly where you put
 - **Trim the start and end** by dragging the handles or with one key at the playhead.
 - **Cut sections out of the middle.** Split at the playhead, then cut or restore any section.
 - **Save a copy or overwrite the original**, and rename the file at the same time.
-- **Keeps every audio track** (game audio, mic, and so on).
+- **Keeps every audio track** (game audio, mic, and so on), or saves the clip without sound.
+- **Save any frame as a picture**, at the video's full size.
 - **Fast GPU encoding** with NVENC, with an automatic fallback to the CPU if there's no NVIDIA GPU.
 - **Quick clip list**: the newest 10, 25, 50 or 100 clips in your folder, with thumbnails,
   an "added today" count and a line where today's clips end.
@@ -80,11 +81,16 @@ ffmpeg to install. It installs just for you, with no admin password, into
 4. **Choose how to save.**
    - **Overwrite?** unticked saves a copy next to the original, called `name_trimmed.mp4`.
    - **Overwrite?** ticked replaces the original. There is no backup, so be sure.
+   - **No audio** ticked saves the clip without sound. It's unticked again for every clip
+     you open.
    - To rename the file, type a new name in the box before saving. With Overwrite ticked
      the original is removed; unticked, it's kept. If you only rename and don't trim
      anything, the file is renamed or copied as it is, with no loss of quality.
 5. **Save** with the Save button or **Ctrl+S**. When it's done, **Show in folder** opens
    File Explorer at the new file.
+
+The camera button saves the frame you're on as a PNG next to the clip, and copies it so
+you can paste it straight away.
 
 The palette icon in the title bar changes the theme.
 
@@ -97,6 +103,7 @@ The bin icon at the top right deletes the open clip permanently, then opens the 
 | Key | Does | Also |
 | --- | --- | --- |
 | Space | play / pause | click the video |
+| Shift+Space | play from the start handle | |
 | A / D | step back / forward 0.05 seconds | Left / Right |
 | Shift+A / Shift+D | step back / forward 0.5 seconds | Shift+Left / Right |
 | Q / E | set the start / end at the playhead | I / O |

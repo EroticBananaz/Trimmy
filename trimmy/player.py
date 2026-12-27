@@ -84,6 +84,13 @@ class MpvPlayer:
         except Exception:  # noqa: BLE001
             return False
 
+    def screenshot(self, path: str):
+        """Save the frame on screen at the video's own size. Raises an exception if it can't."""
+        end = time.monotonic() + 2.0          # until a seek is done, the old frame is showing
+        while self._mpv.seeking and time.monotonic() < end:
+            time.sleep(0.005)
+        self._mpv.command("screenshot-to-file", path, "video")
+
     def shutdown(self):
         try:
             self._mpv.terminate()

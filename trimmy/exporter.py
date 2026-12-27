@@ -8,7 +8,8 @@
 - Several kept ranges (middle cuts) -> pieces are joined in one ffmpeg pass,
   each read with its own seek, and audio is re-encoded at a high bitrate so
   the joins are clean.
-- All audio tracks are preserved.
+- All audio tracks are preserved, or none with no_audio. If removing the audio is
+  the only change, the video is copied without re-encoding.
 - Every save writes a temp file first, which gets its real name (or replaces the
   original) only on success.
 - A new name: the result gets that name. With overwrite, the original is deleted
@@ -23,7 +24,7 @@ import shutil
 import subprocess
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable
 
@@ -80,12 +81,21 @@ def can_overwrite(src: str) -> bool:
 
 
 def unique_copy_path(src: str) -> str:
+    return _unique_path(src, "_trimmed", output_suffix(src))
+
+
+def screenshot_path(src: str, t: float) -> str:
+    """A free name next to the clip, with the time in it: clip_1m05.20s.png"""
+    minutes, hundredths = divmod(round(t * 100), 6000)
+    return _unique_path(src, f"_{minutes}m{hundredths / 100:05.2f}s", ".png")
+
+
+def _unique_path(src: str, tag: str, suffix: str) -> str:
     p = Path(src)
-    suffix = output_suffix(src)
-    candidate = p.with_name(f"{p.stem}_trimmed{suffix}")
+    candidate = p.with_name(f"{p.stem}{tag}{suffix}")
     n = 2
     while candidate.exists():
-        candidate = p.with_name(f"{p.stem}_trimmed ({n}){suffix}")
+        candidate = p.with_name(f"{p.stem}{tag} ({n}){suffix}")
         n += 1
     return str(candidate)
 
@@ -170,11 +180,15 @@ def build_command(ffmpeg: str, src: str, dst: str, edit: EditList,
     # x264 can't encode an odd width or height, so those lose one row of pixels
     even = "crop=trunc(iw/2)*2:trunc(ih/2)*2" if info.width % 2 or info.height % 2 else ""
 
-    if len(ranges) == 1:
+    if edit.is_untouched and not info.audio_streams and can_overwrite(src):
+        cmd += ["-i", src, "-map", "0:v:0", "-c", "copy"]     # only the audio is removed
+    elif len(ranges) == 1:
         r = ranges[0]
         # -ss before -i is frame-accurate when re-encoding.
         cmd += ["-ss", f"{r.start:.3f}", "-t", f"{r.length:.3f}", "-i", src,
-                "-map", "0:v:0", "-map", "0:a?"]
+                "-map", "0:v:0"]
+        if info.audio_streams:
+            cmd += ["-map", "0:a"]
         if even:
             cmd += ["-vf", even]
         if can_overwrite(src):
@@ -228,13 +242,15 @@ class Exporter:
 
     def run(self, src: str, edit: EditList, info: MediaInfo, settings: Settings,
             overwrite: bool, on_progress: Callable[[float], None] | None = None,
-            new_stem: str | None = None) -> ExportResult:
+            new_stem: str | None = None, no_audio: bool = False) -> ExportResult:
         """new_stem: save under this name instead (no extension, see clean_stem)."""
+        if no_audio:
+            info = replace(info, audio_streams=0)
         overwrite = overwrite and can_overwrite(src)
         final = renamed_path(src, new_stem) if new_stem else None
         if final and name_taken(src, new_stem, overwrite):
             raise ExportError(f"{Path(final).name} already exists.")
-        if final and edit.is_untouched and can_overwrite(src):
+        if final and edit.is_untouched and can_overwrite(src) and not no_audio:
             return self._rename_only(src, final, overwrite, on_progress)
 
         ffmpeg = find_ffmpeg()

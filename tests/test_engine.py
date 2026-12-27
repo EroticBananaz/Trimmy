@@ -2,11 +2,13 @@
 Run from the project folder:  python -m tests.test_engine
 Uses the x264 encoder so it works on any machine (including without a GPU)."""
 import json, os, subprocess, sys, tempfile, threading, time
+from dataclasses import replace
 from pathlib import Path
 
 from trimmy import exporter
 from trimmy.exporter import (ExportCancelled, ExportError, Exporter, build_command, choose_encoder,
-                             clean_stem, remove_stale_temp_files, unique_copy_path)
+                             clean_stem, remove_stale_temp_files, screenshot_path,
+                             unique_copy_path)
 from trimmy.waveform import WaveReader
 from trimmy.models import EditList, Range
 from trimmy.probe import MediaInfo, probe
@@ -240,6 +242,27 @@ def main():
         check("single trim length ~5s", abs(out.duration - 5) < 0.3)
         check("single trim keeps 2 audio tracks", out.audio_streams == 2)
         check("progress reported and reaches 1.0", prog and prog[-1] == 1.0)
+
+        # --- without audio
+        res = Exporter().run(src, e, info, s, overwrite=False, new_stem="quiet", no_audio=True)
+        out = probe(res.output_path)
+        check("no audio: a trim has no sound", out.audio_streams == 0 and abs(out.duration - 5) < 0.3)
+        cuts = EditList(info.duration); cuts.keep_only(1, 9); cuts.remove(4, 6)
+        res = Exporter().run(src, cuts, info, s, overwrite=False, new_stem="quiet cut", no_audio=True)
+        out = probe(res.output_path)
+        check("no audio: a middle cut has no sound",
+              out.audio_streams == 0 and abs(out.duration - 6) < 0.4)
+        full = EditList(info.duration)
+        res = Exporter().run(src, full, info, s, overwrite=False, new_stem="quiet full", no_audio=True)
+        out = probe(res.output_path)
+        cmd = build_command("ffmpeg", src, "out.mp4", full, replace(info, audio_streams=0), s, "x264")
+        check("no audio: an untrimmed clip only loses its sound", out.audio_streams == 0
+              and abs(out.duration - info.duration) < 0.1 and "libx264" not in cmd)
+        shot = screenshot_path(src, 65.2)
+        check("a picture is named after the clip and the time", shot.endswith("clip_1m05.20s.png"))
+        Path(shot).touch()
+        check("a picture never replaces another one",
+              screenshot_path(src, 65.2).endswith("clip_1m05.20s (2).png"))
 
         # --- second copy doesn't clobber the first
         res2 = Exporter().run(src, e, info, s, overwrite=False)

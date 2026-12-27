@@ -6,7 +6,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from pathlib import Path
 
 from PySide6.QtCore import QCoreApplication, QEventLoop, QMimeData, QPoint, QPointF, Qt, QTimer, QUrl
-from PySide6.QtGui import QDragEnterEvent, QDropEvent, QKeySequence
+from PySide6.QtGui import QDragEnterEvent, QDropEvent, QImage, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
 
@@ -66,6 +66,7 @@ class LagPlayer:
     def unload(self): self.playing, self.unloaded = False, True
     def set_volume(self, v): pass
     def set_mute(self, m): pass
+    def screenshot(self, path): img = QImage(64, 36, QImage.Format_RGB32); img.fill(Qt.red); img.save(path)
     def shutdown(self): pass
 
 
@@ -327,6 +328,20 @@ def main():
         check("Space at the end of an untrimmed clip plays from the start",
               stopped and ed.player.playing and ed._playhead < 2)
         ed._pause(); ed.edit.set_out(40); ed._refresh()
+        # Shift+Space: from the start handle, paused or playing
+        ed.edit.set_in(10); ed._refresh(); ed._seek(30); wait(200)
+        ed.play_from_start(); wait(400)
+        paused = ed.player.playing and 10 < ed._playhead < 11
+        ed._seek(30); wait(300); ed.play_from_start(); wait(400)
+        check("Shift+Space plays from the start handle",
+              paused and ed.player.playing and 10 < ed._playhead < 11)
+        ed._pause(); ed.edit.set_in(0); ed._refresh()
+        ed._seek(12.5); ed.shot_btn.click()
+        shot = Path(d) / "2108.26_0m12.50s.png"
+        copied = QApplication.clipboard().image()
+        check("the camera button saves and copies a picture and says so", shot.exists()
+              and (copied.width(), copied.height()) == (64, 36)
+              and ed.status.text() == f"Saved and copied {shot.name}")
         # a cancelled save that had to close the file opens it again at the same place
         ed._seek(25); wait(200)
         ed.overwrite.setChecked(True); ed.save(); ed._cancel_export()
@@ -364,7 +379,9 @@ def main():
         got = []
         w.editor.saved.connect(got.append)
         w.editor.overwrite.setChecked(False)
+        ed.no_audio.setChecked(True)
         ed.save();
+        check("No audio can't be changed while saving", not ed.no_audio.isEnabled())
         at = ed._playhead; ed.nudge(1.0)
         check("nudge is ignored while saving", ed._exporting and ed._playhead == at)
         check("a file dropped while saving is refused", not drop(w, clips[1]) and ed.path == clips[0])
@@ -380,6 +397,7 @@ def main():
         check("copy exists in same folder", out.exists())
         if out.exists():
             check("copy length ~35s", abs(probe(str(out)).duration - 35) < 0.8)
+            check("No audio saves without sound", probe(str(out)).audio_streams == 0)
         check("returned to picker", w.stack.currentWidget() is w.picker)
         logged = trimmy_log.read_log()
         check("the save is logged with its ffmpeg command",
