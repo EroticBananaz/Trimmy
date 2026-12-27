@@ -23,6 +23,7 @@ save. Saving is fast on an NVIDIA GPU, and every cut lands exactly where you put
 - **"Edit with Trimmy"** in File Explorer's right-click menu, and drag-and-drop onto the window.
 - **Left-hand keyboard shortcuts**.
 - **Five themes:** dark green, Dracula, midnight blue, crimson and light.
+- **Sound waveform** on the timeline, to spot the loud moments.
 - **Full undo and redo.**
 
 ![The Trimmy clip list: the newest clips in a folder, with thumbnails, size, date, resolution and length](assets/screenshot-clips.png)
@@ -87,7 +88,8 @@ ffmpeg to install. It installs just for you, with no admin password, into
      the original is removed; unticked, it's kept. If you only rename and don't trim
      anything, the file is renamed or copied as it is, with no loss of quality.
 5. **Save** with the Save button or **Ctrl+S**. When it's done, **Show in folder** opens
-   File Explorer at the new file.
+   File Explorer at the new file, and **Copy file** copies it, so you can
+   paste it into Discord or a folder.
 
 The camera button saves the frame you're on as a PNG next to the clip, and copies it so
 you can paste it straight away.
